@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">thYnk. Academy</string>
+    <string name="institute_subtitle">beyond rote</string>
+    <string name="beyond_rote_title">Beyond Rote</string>
+    <string name="portal_tagline">Unified Academic &amp; Attendance Workspace</string>
+    <string name="portal_description">Track weekly assessments across Mathematics, Physics, Chemistry, and Biology, verify daily attendance, distribute class-wise worksheets, and manage student admissions from one mobile-ready portal.</string>
+    <string name="offline_indicator">Offline Mode — Local data active</string>
+    <string name="continue_to_login">Continue to Login</string>
+</resources>

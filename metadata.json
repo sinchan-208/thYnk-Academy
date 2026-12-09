@@ -1,5 +1,5 @@
 {
-  "name": "thYnk. Academy — beyond rote",
+  "name": "thYnk. Academy",
   "description": "Mobile-first educational institute management application for thYnk. Academy: attendance tracking, weekly test analytics, study notes, and student admissions.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
