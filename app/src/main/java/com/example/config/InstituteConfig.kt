@@ -4,7 +4,7 @@ object InstituteConfig {
     const val INSTITUTE_NAME = "thYnk. Academy"
     const val INSTITUTE_SHORT_NAME = "thYnk.Academy"
     const val INSTITUTE_SUBTITLE = "beyond rote"
-    const val DEMO_PUBLISHER_PIN = "123456"
+    const val DEMO_TEACHER_PASSWORD = "THYNK2026A"
 
     val CLASS_NAMES = listOf(
         "Class 10 CBSE",

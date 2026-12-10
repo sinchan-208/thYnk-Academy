@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -58,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -86,46 +97,44 @@ fun LoginScreen(
 ) {
     var activeRoleTab by remember { mutableStateOf(UserRole.PUBLISHER) }
 
-    // Publisher state
-    var pin by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf("") }
+    // Teacher state
+    var teacherPassword by remember { mutableStateOf("") }
+    var showTeacherPassword by remember { mutableStateOf(false) }
+    var teacherError by remember { mutableStateOf("") }
 
     // Student state
     var selectedBatchId by remember(batches) { mutableStateOf(batches.firstOrNull()?.id ?: "") }
     val batchStudents = remember(students, selectedBatchId) {
         students.filter { it.batchId == selectedBatchId }
     }
-    var selectedStudentId by remember(batchStudents) {
-        mutableStateOf(batchStudents.firstOrNull()?.id ?: "")
-    }
+    var studentUserId by remember { mutableStateOf("") }
     var studentPassword by remember { mutableStateOf("") }
     var showStudentPassword by remember { mutableStateOf(false) }
     var studentError by remember { mutableStateOf("") }
 
-    val selectedStudent = remember(students, selectedStudentId, selectedBatchId) {
-        students.firstOrNull { it.id == selectedStudentId && it.batchId == selectedBatchId }
+    val demoStudent = remember(batchStudents) {
+        batchStudents.firstOrNull()
     }
-    val activeDemoPassword = selectedStudent?.password ?: "9845011201"
 
-    fun submitPublisher() {
-        val check = AcademicCalculations.validateSixDigitPin(pin)
+    fun submitTeacher() {
+        val check = AcademicCalculations.validateTeacherPassword(teacherPassword)
         if (!check.valid) {
-            pinError = check.error ?: "Please enter a valid 6-digit PIN."
+            teacherError = check.error ?: "Password must be 10 characters with both letters and numbers."
             return
         }
-        if (pin.trim() != InstituteConfig.DEMO_PUBLISHER_PIN) {
-            pinError = "Incorrect 6-digit PIN. Please check the demo PIN and try again."
+        if (teacherPassword.trim() != InstituteConfig.DEMO_TEACHER_PASSWORD) {
+            teacherError = "Incorrect password. Please check the password and try again."
             return
         }
-        pinError = ""
+        teacherError = ""
         onPublisherLogin()
     }
 
     fun submitStudent() {
         studentError = ""
-        val target = students.firstOrNull { it.id == selectedStudentId && it.batchId == selectedBatchId }
-        if (target == null) {
-            studentError = "Please select a valid batch and student."
+        val trimmedUserId = studentUserId.trim()
+        if (trimmedUserId.isEmpty()) {
+            studentError = "Please enter your unique User ID."
             return
         }
         val pwdCheck = AcademicCalculations.validateTenDigitPassword(studentPassword)
@@ -133,11 +142,23 @@ fun LoginScreen(
             studentError = pwdCheck.error ?: "Password must be exactly 10 digits."
             return
         }
-        if (studentPassword.trim() != target.password) {
-            studentError = "Incorrect 10-digit password for the selected student."
+        val targetInBatch = students.firstOrNull {
+            it.batchId == selectedBatchId && it.id.equals(trimmedUserId, ignoreCase = true)
+        }
+        if (targetInBatch == null) {
+            val existsInOtherBatch = students.any { it.id.equals(trimmedUserId, ignoreCase = true) }
+            studentError = if (existsInOtherBatch) {
+                "User ID $trimmedUserId does not belong to the selected batch."
+            } else {
+                "Invalid User ID or password for the selected batch."
+            }
             return
         }
-        onStudentLogin(target)
+        if (studentPassword.trim() != targetInBatch.password) {
+            studentError = "Incorrect 10-digit password for User ID ${targetInBatch.id}."
+            return
+        }
+        onStudentLogin(targetInBatch)
     }
 
     BoxWithConstraints(
@@ -171,34 +192,34 @@ fun LoginScreen(
                         activeRoleTab = activeRoleTab,
                         onSelectRole = { role ->
                             activeRoleTab = role
-                            pinError = ""
+                            teacherError = ""
                             studentError = ""
                         },
-                        pin = pin,
-                        onPinChange = { next ->
-                            pin = next.filter { it.isDigit() }.take(6)
-                            if (pinError.isNotEmpty()) pinError = ""
+                        teacherPassword = teacherPassword,
+                        onTeacherPasswordChange = { next ->
+                            teacherPassword = next.filter { it.isLetterOrDigit() }.take(10)
+                            if (teacherError.isNotEmpty()) teacherError = ""
                         },
-                        pinError = pinError,
-                        onFillDemoPin = {
-                            pin = InstituteConfig.DEMO_PUBLISHER_PIN
-                            pinError = ""
+                        showTeacherPassword = showTeacherPassword,
+                        onToggleShowTeacherPassword = { showTeacherPassword = !showTeacherPassword },
+                        teacherError = teacherError,
+                        onFillDemoTeacherPassword = {
+                            teacherPassword = InstituteConfig.DEMO_TEACHER_PASSWORD
+                            teacherError = ""
                         },
-                        onSubmitPublisher = ::submitPublisher,
+                        onSubmitTeacher = ::submitTeacher,
                         batches = batches,
                         selectedBatchId = selectedBatchId,
                         onBatchChange = { nextBatch ->
                             selectedBatchId = nextBatch
-                            selectedStudentId = students.firstOrNull { it.batchId == nextBatch }?.id ?: ""
+                            studentUserId = ""
                             studentPassword = ""
                             studentError = ""
                         },
-                        batchStudents = batchStudents,
-                        selectedStudentId = selectedStudentId,
-                        onStudentChange = { nextStudent ->
-                            selectedStudentId = nextStudent
-                            studentPassword = ""
-                            studentError = ""
+                        studentUserId = studentUserId,
+                        onStudentUserIdChange = { next ->
+                            studentUserId = next.filter { !it.isWhitespace() }.take(20)
+                            if (studentError.isNotEmpty()) studentError = ""
                         },
                         studentPassword = studentPassword,
                         onStudentPasswordChange = { next ->
@@ -206,10 +227,12 @@ fun LoginScreen(
                             if (studentError.isNotEmpty()) studentError = ""
                         },
                         showStudentPassword = showStudentPassword,
-                        onToggleShowPassword = { showStudentPassword = !showStudentPassword },
-                        activeDemoPassword = activeDemoPassword,
-                        onFillDemoPassword = {
-                            studentPassword = activeDemoPassword
+                        onToggleShowStudentPassword = { showStudentPassword = !showStudentPassword },
+                        demoStudentId = demoStudent?.id ?: "STU-101",
+                        demoStudentPassword = demoStudent?.password ?: "9845011201",
+                        onFillDemoStudentCredentials = {
+                            studentUserId = demoStudent?.id ?: "STU-101"
+                            studentPassword = demoStudent?.password ?: "9845011201"
                             studentError = ""
                         },
                         studentError = studentError,
@@ -233,34 +256,34 @@ fun LoginScreen(
                         activeRoleTab = activeRoleTab,
                         onSelectRole = { role ->
                             activeRoleTab = role
-                            pinError = ""
+                            teacherError = ""
                             studentError = ""
                         },
-                        pin = pin,
-                        onPinChange = { next ->
-                            pin = next.filter { it.isDigit() }.take(6)
-                            if (pinError.isNotEmpty()) pinError = ""
+                        teacherPassword = teacherPassword,
+                        onTeacherPasswordChange = { next ->
+                            teacherPassword = next.filter { it.isLetterOrDigit() }.take(10)
+                            if (teacherError.isNotEmpty()) teacherError = ""
                         },
-                        pinError = pinError,
-                        onFillDemoPin = {
-                            pin = InstituteConfig.DEMO_PUBLISHER_PIN
-                            pinError = ""
+                        showTeacherPassword = showTeacherPassword,
+                        onToggleShowTeacherPassword = { showTeacherPassword = !showTeacherPassword },
+                        teacherError = teacherError,
+                        onFillDemoTeacherPassword = {
+                            teacherPassword = InstituteConfig.DEMO_TEACHER_PASSWORD
+                            teacherError = ""
                         },
-                        onSubmitPublisher = ::submitPublisher,
+                        onSubmitTeacher = ::submitTeacher,
                         batches = batches,
                         selectedBatchId = selectedBatchId,
                         onBatchChange = { nextBatch ->
                             selectedBatchId = nextBatch
-                            selectedStudentId = students.firstOrNull { it.batchId == nextBatch }?.id ?: ""
+                            studentUserId = ""
                             studentPassword = ""
                             studentError = ""
                         },
-                        batchStudents = batchStudents,
-                        selectedStudentId = selectedStudentId,
-                        onStudentChange = { nextStudent ->
-                            selectedStudentId = nextStudent
-                            studentPassword = ""
-                            studentError = ""
+                        studentUserId = studentUserId,
+                        onStudentUserIdChange = { next ->
+                            studentUserId = next.filter { !it.isWhitespace() }.take(20)
+                            if (studentError.isNotEmpty()) studentError = ""
                         },
                         studentPassword = studentPassword,
                         onStudentPasswordChange = { next ->
@@ -268,10 +291,12 @@ fun LoginScreen(
                             if (studentError.isNotEmpty()) studentError = ""
                         },
                         showStudentPassword = showStudentPassword,
-                        onToggleShowPassword = { showStudentPassword = !showStudentPassword },
-                        activeDemoPassword = activeDemoPassword,
-                        onFillDemoPassword = {
-                            studentPassword = activeDemoPassword
+                        onToggleShowStudentPassword = { showStudentPassword = !showStudentPassword },
+                        demoStudentId = demoStudent?.id ?: "STU-101",
+                        demoStudentPassword = demoStudent?.password ?: "9845011201",
+                        onFillDemoStudentCredentials = {
+                            studentUserId = demoStudent?.id ?: "STU-101"
+                            studentPassword = demoStudent?.password ?: "9845011201"
                             studentError = ""
                         },
                         studentError = studentError,
@@ -290,6 +315,9 @@ private fun IdentityHeroCard(
     studentCount: Int,
     modifier: Modifier = Modifier
 ) {
+    val unifiedHeroFontSize = 13.sp
+    val unifiedHeroLineHeight = 19.sp
+
     Surface(
         color = BrandColors.Crimson,
         contentColor = Color.White,
@@ -326,17 +354,23 @@ private fun IdentityHeroCard(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "Unified Academic & Attendance Workspace",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "UNIFIED ACADEMIC & ATTENDANCE WORKSPACE",
+                fontSize = unifiedHeroFontSize,
+                lineHeight = unifiedHeroLineHeight,
+                fontWeight = FontWeight.Bold,
                 color = Color.White
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Track weekly assessments across Mathematics, Physics, Chemistry, and Biology, verify daily attendance, distribute class-wise worksheets, and manage student admissions from one mobile-ready portal.",
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
+                text = "AN APP BUILT TO :\n" +
+                    "Track Weekly Assessments across Mathematics, Physics, Chemistry, and Biology;\n" +
+                    "Verify Daily Attendance,\n" +
+                    "Read and Download Class-Wise Worksheets\n" +
+                    "Receive Notifications Regarding Next Week's Test Details, Updates about Availability of Next Chapter's notes and worksheets",
+                fontSize = unifiedHeroFontSize,
+                lineHeight = unifiedHeroLineHeight,
                 color = BrandColors.CardCream
             )
 
@@ -350,29 +384,33 @@ private fun IdentityHeroCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Active Batches",
-                        fontSize = 12.sp,
+                        text = "Active Batches:",
+                        fontSize = unifiedHeroFontSize,
+                        lineHeight = unifiedHeroLineHeight,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
                     Text(
-                        text = "$batchCount Class Batches",
+                        text = "$batchCount Classes",
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
+                        fontSize = unifiedHeroFontSize,
+                        lineHeight = unifiedHeroLineHeight,
                         color = BrandColors.CardCream
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Enrolled Roster",
-                        fontSize = 12.sp,
+                        text = "A Total Of",
+                        fontSize = unifiedHeroFontSize,
+                        lineHeight = unifiedHeroLineHeight,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
                     Text(
                         text = "$studentCount Students",
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
+                        fontSize = unifiedHeroFontSize,
+                        lineHeight = unifiedHeroLineHeight,
                         color = BrandColors.CardCream
                     )
                 }
@@ -385,23 +423,25 @@ private fun IdentityHeroCard(
 private fun LoginFormCard(
     activeRoleTab: UserRole,
     onSelectRole: (UserRole) -> Unit,
-    pin: String,
-    onPinChange: (String) -> Unit,
-    pinError: String,
-    onFillDemoPin: () -> Unit,
-    onSubmitPublisher: () -> Unit,
+    teacherPassword: String,
+    onTeacherPasswordChange: (String) -> Unit,
+    showTeacherPassword: Boolean,
+    onToggleShowTeacherPassword: () -> Unit,
+    teacherError: String,
+    onFillDemoTeacherPassword: () -> Unit,
+    onSubmitTeacher: () -> Unit,
     batches: List<Batch>,
     selectedBatchId: String,
     onBatchChange: (String) -> Unit,
-    batchStudents: List<Student>,
-    selectedStudentId: String,
-    onStudentChange: (String) -> Unit,
+    studentUserId: String,
+    onStudentUserIdChange: (String) -> Unit,
     studentPassword: String,
     onStudentPasswordChange: (String) -> Unit,
     showStudentPassword: Boolean,
-    onToggleShowPassword: () -> Unit,
-    activeDemoPassword: String,
-    onFillDemoPassword: () -> Unit,
+    onToggleShowStudentPassword: () -> Unit,
+    demoStudentId: String,
+    demoStudentPassword: String,
+    onFillDemoStudentCredentials: () -> Unit,
     studentError: String,
     onSubmitStudent: () -> Unit,
     modifier: Modifier = Modifier
@@ -438,7 +478,7 @@ private fun LoginFormCard(
                     .border(1.dp, BrandColors.OutlineSubtle, RoundedCornerShape(14.dp))
                     .padding(6.dp)
             ) {
-                val isPub = activeRoleTab == UserRole.PUBLISHER
+                val isTeacher = activeRoleTab == UserRole.PUBLISHER
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
@@ -446,7 +486,7 @@ private fun LoginFormCard(
                         .weight(1f)
                         .defaultMinSize(minHeight = 46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPub) BrandColors.Crimson else Color.Transparent)
+                        .background(if (isTeacher) BrandColors.Crimson else Color.Transparent)
                         .clickable { onSelectRole(UserRole.PUBLISHER) }
                         .testTag("role_tab_publisher")
                         .padding(horizontal = 8.dp, vertical = 10.dp)
@@ -454,15 +494,15 @@ private fun LoginFormCard(
                     Icon(
                         imageVector = Icons.Filled.VerifiedUser,
                         contentDescription = null,
-                        tint = if (isPub) Color.White else BrandColors.InkPrimary,
+                        tint = if (isTeacher) Color.White else BrandColors.InkPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Publisher / Teacher",
-                        fontSize = 12.sp,
+                        text = "Teacher",
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isPub) Color.White else BrandColors.InkPrimary,
+                        color = if (isTeacher) Color.White else BrandColors.InkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -489,8 +529,8 @@ private fun LoginFormCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Student Portal",
-                        fontSize = 12.sp,
+                        text = "Student",
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isStu) Color.White else BrandColors.InkPrimary,
                         maxLines = 1,
@@ -501,25 +541,26 @@ private fun LoginFormCard(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            if (activeRoleTab == UserRole.PUBLISHER) {
-                Surface(
-                    color = BrandColors.InputCream,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
-                ) {
-                    Text(
-                        text = "Full administrative access to Dashboard analytics, Study Notes publishing, Attendance & Weekly Marks entry, and Admissions tracker.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = BrandColors.InkPrimary,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
+            AnimatedContent(
+                targetState = activeRoleTab,
+                transitionSpec = {
+                    val forward = targetState == UserRole.STUDENT
+                    (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { w ->
+                        if (forward) w / 6 else -w / 6
+                    } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { w ->
+                            if (forward) -w / 6 else w / 6
+                        } + fadeOut(tween(180)))
+                },
+                label = "login_role_switch",
+                modifier = Modifier.animateContentSize(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                )
+            ) { currentRole ->
+            if (currentRole == UserRole.PUBLISHER) {
+                Column {
                 Text(
-                    text = "Publisher 6-Digit Access PIN",
+                    text = "PASSWORD",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = BrandColors.InkPrimary
@@ -527,9 +568,9 @@ private fun LoginFormCard(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
-                    value = pin,
-                    onValueChange = onPinChange,
-                    placeholder = { Text("Enter 6-digit PIN", color = BrandColors.InkMuted) },
+                    value = teacherPassword,
+                    onValueChange = onTeacherPasswordChange,
+                    placeholder = { Text("Enter 10-character password", color = BrandColors.InkMuted) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.Lock,
@@ -537,17 +578,26 @@ private fun LoginFormCard(
                             tint = BrandColors.InkMuted
                         )
                     },
+                    trailingIcon = {
+                        IconButton(onClick = onToggleShowTeacherPassword) {
+                            Icon(
+                                imageVector = if (showTeacherPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showTeacherPassword) "Hide password" else "Show password",
+                                tint = BrandColors.InkMuted
+                            )
+                        }
+                    },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showTeacherPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.NumberPassword,
+                        keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onSubmitPublisher() }),
+                    keyboardActions = KeyboardActions(onDone = { onSubmitTeacher() }),
                     textStyle = TextStyle(
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 16.sp,
-                        letterSpacing = 4.sp,
+                        fontSize = 14.sp,
+                        letterSpacing = 1.5.sp,
                         color = BrandColors.InkPrimary
                     ),
                     shape = RoundedCornerShape(12.dp),
@@ -570,18 +620,21 @@ private fun LoginFormCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Demo PIN: ${InstituteConfig.DEMO_PUBLISHER_PIN}",
+                        text = "Demo Password: ${InstituteConfig.DEMO_TEACHER_PASSWORD}",
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        color = BrandColors.InkSecondary
+                        fontSize = 11.5.sp,
+                        color = BrandColors.InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(
-                        onClick = onFillDemoPin,
+                        onClick = onFillDemoTeacherPassword,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("fill_demo_pin_button")
                     ) {
                         Text(
-                            text = "Fill Demo PIN",
+                            text = "Fill Demo Password",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = BrandColors.CrimsonDark
@@ -589,9 +642,9 @@ private fun LoginFormCard(
                     }
                 }
 
-                if (pinError.isNotEmpty()) {
+                if (teacherError.isNotEmpty()) {
                     Text(
-                        text = pinError,
+                        text = teacherError,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = BrandColors.CrimsonDark,
@@ -602,7 +655,7 @@ private fun LoginFormCard(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
-                    onClick = onSubmitPublisher,
+                    onClick = onSubmitTeacher,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrandColors.Crimson,
@@ -614,7 +667,7 @@ private fun LoginFormCard(
                         .testTag("publisher_login_button")
                 ) {
                     Text(
-                        text = "Unlock Publisher Dashboard",
+                        text = "Unlock Teacher Dashboard",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -625,7 +678,9 @@ private fun LoginFormCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                }
             } else {
+                Column {
                 Text(
                     text = "Read-only access to your individual performance, personal attendance & class notes",
                     fontSize = 12.5.sp,
@@ -644,12 +699,46 @@ private fun LoginFormCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                CreamDropdownSelector(
-                    label = "Student Name",
-                    selectedValue = selectedStudentId,
-                    options = batchStudents.map { SelectOption(it.id, it.name) },
-                    onSelect = onStudentChange,
-                    testTag = "student_name_dropdown"
+                Text(
+                    text = "User ID",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BrandColors.InkPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = studentUserId,
+                    onValueChange = onStudentUserIdChange,
+                    placeholder = { Text("Enter User ID (e.g. $demoStudentId)", color = BrandColors.InkMuted) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Badge,
+                            contentDescription = null,
+                            tint = BrandColors.InkMuted
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Next
+                    ),
+                    textStyle = TextStyle(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 14.sp,
+                        color = BrandColors.InkPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = BrandColors.InputCream,
+                        unfocusedContainerColor = BrandColors.InputCream,
+                        focusedBorderColor = BrandColors.Crimson,
+                        unfocusedBorderColor = BrandColors.OutlineStrong
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_user_id_input")
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -674,7 +763,7 @@ private fun LoginFormCard(
                         )
                     },
                     trailingIcon = {
-                        IconButton(onClick = onToggleShowPassword) {
+                        IconButton(onClick = onToggleShowStudentPassword) {
                             Icon(
                                 imageVector = if (showStudentPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                 contentDescription = if (showStudentPassword) "Hide password" else "Show password",
@@ -715,7 +804,7 @@ private fun LoginFormCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Demo Password: $activeDemoPassword",
+                        text = "Demo ID: $demoStudentId · Pwd: $demoStudentPassword",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.5.sp,
                         color = BrandColors.InkSecondary,
@@ -724,12 +813,12 @@ private fun LoginFormCard(
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(
-                        onClick = onFillDemoPassword,
+                        onClick = onFillDemoStudentCredentials,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("fill_demo_password_button")
                     ) {
                         Text(
-                            text = "Fill Demo Password",
+                            text = "Fill Demo",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = BrandColors.CrimsonDark
@@ -762,11 +851,13 @@ private fun LoginFormCard(
                         .testTag("student_login_button")
                 ) {
                     Text(
-                        text = "Open Student Portal",
+                        text = "Open Student Dashboard",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                }
+            }
             }
 
             Spacer(modifier = Modifier.height(20.dp))

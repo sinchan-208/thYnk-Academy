@@ -85,7 +85,7 @@ class AcademicViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loginPublisher() {
-        val newSession = AuthSession.Publisher(displayName = "Academic Publisher")
+        val newSession = AuthSession.Publisher(displayName = "Teacher")
         _session.value = newSession
         _activeTab.value = TabKey.DASHBOARD
         viewModelScope.launch { storage.saveAuthSession(newSession) }
@@ -160,7 +160,7 @@ class AcademicViewModel(application: Application) : AndroidViewModel(application
         updateData(_data.value.copy(registrations = nextRegs))
     }
 
-    fun confirmAndEnroll(inquiryId: String): String? {
+    fun confirmAndEnroll(inquiryId: String): Pair<String, String>? {
         val current = _data.value
         val inquiry = current.registrations.firstOrNull { it.id == inquiryId } ?: return null
         if (inquiry.enrolledStudentId != null) return null
@@ -188,7 +188,7 @@ class AcademicViewModel(application: Application) : AndroidViewModel(application
             }
         )
         updateData(updated)
-        return password
+        return studentId to password
     }
 
     private fun updateData(next: AcademicDataState) {

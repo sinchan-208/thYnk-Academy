@@ -82,7 +82,7 @@ import java.util.Locale
 fun RegistrationsScreen(
     data: AcademicDataState,
     onAddOrUpdateInquiry: (RegistrationInquiry) -> Unit,
-    onConfirmAndEnroll: (String) -> String?,
+    onConfirmAndEnroll: (String) -> Pair<String, String>?,
     onExportFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -436,14 +436,16 @@ fun RegistrationsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = BrandColors.EmeraldDark, modifier = Modifier.size(16.dp))
-                                    Text("Enrolled", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.EmeraldDark)
+                                    val enrolledIdSuffix = inq.enrolledStudentId?.let { " · $it" } ?: ""
+                                    Text("Enrolled$enrolledIdSuffix", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.EmeraldDark)
                                 }
                             } else {
                                 Button(
                                     onClick = {
-                                        val pwd = onConfirmAndEnroll(inq.id)
-                                        if (pwd != null) {
-                                            enrollBanner = "Enrolled ${inq.fullName} into ${batchNameLookup(inq.targetBatchId)} (10-Digit Password: $pwd)."
+                                        val creds = onConfirmAndEnroll(inq.id)
+                                        if (creds != null) {
+                                            val (newUserId, pwd) = creds
+                                            enrollBanner = "Enrolled ${inq.fullName} into ${batchNameLookup(inq.targetBatchId)} (User ID: $newUserId · 10-Digit Password: $pwd)."
                                         }
                                     },
                                     shape = RoundedCornerShape(10.dp),

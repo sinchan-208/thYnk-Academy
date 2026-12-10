@@ -477,7 +477,9 @@ fun DashboardScreen(
         batchSummary.performances
             .filter { perf ->
                 (selectedStudentId == "ALL" || perf.studentId == selectedStudentId) &&
-                    (q.isEmpty() || perf.studentName.lowercase(Locale.ROOT).contains(q))
+                    (q.isEmpty() ||
+                        perf.studentName.lowercase(Locale.ROOT).contains(q) ||
+                        perf.studentId.lowercase(Locale.ROOT).contains(q))
             }
             .map { perf ->
                 AcademicExportRow(
@@ -899,13 +901,20 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.Top,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = p.studentName,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = BrandColors.InkPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = p.studentName,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BrandColors.InkPrimary
+                                )
+                                Text(
+                                    text = "User ID: ${p.studentId}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.5.sp,
+                                    color = BrandColors.InkSecondary
+                                )
+                            }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = String.format(Locale.US, "%.2f%%", p.monthlyPercentage),

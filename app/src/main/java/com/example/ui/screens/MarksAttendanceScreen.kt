@@ -79,6 +79,7 @@ import com.example.model.WeeklyTestScore
 import com.example.ui.components.CreamDropdownSelector
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.ExportBarButtons
+import com.example.ui.components.PageFlipContainer
 import com.example.ui.components.SelectOption
 import com.example.ui.theme.BrandColors
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -439,93 +440,100 @@ fun MarksAttendanceScreen(
         marksSavedNotice = ""
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    PageFlipContainer(
+        targetState = subTab,
+        orderProvider = { it.ordinal },
+        durationMillis = 540,
+        pageBackground = BrandColors.WarmParchment,
         modifier = modifier
             .fillMaxSize()
             .testTag("marks_attendance_view")
-    ) {
-        // Header
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column {
-                    Text(
-                        text = "Marks & Attendance Entry",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = BrandColors.InkPrimary
-                    )
-                    Text(
-                        text = "Publisher workspace for daily attendance registers and weekly test scores",
-                        fontSize = 13.5.sp,
-                        color = BrandColors.InkSecondary
-                    )
-                }
-                OutlinedButton(
-                    onClick = { recordsModalOpen = true },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = BrandColors.CardCream,
-                        contentColor = BrandColors.InkPrimary
-                    ),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .testTag("view_all_records_button")
-                ) {
-                    Icon(Icons.Filled.History, contentDescription = null, tint = BrandColors.Crimson, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Edit / View All Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    ) { activeSubTab ->
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Header
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text(
+                            text = "Marks & Attendance Entry",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = BrandColors.InkPrimary
+                        )
+                        Text(
+                            text = "Publisher workspace for daily attendance registers and weekly test scores",
+                            fontSize = 13.5.sp,
+                            color = BrandColors.InkSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { recordsModalOpen = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = BrandColors.CardCream,
+                            contentColor = BrandColors.InkPrimary
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("view_all_records_button")
+                    ) {
+                        Icon(Icons.Filled.History, contentDescription = null, tint = BrandColors.Crimson, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Edit / View All Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
-        }
 
-        // 3 Sub-Tabs
-        item {
-            Surface(
-                color = BrandColors.CardCream,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(8.dp)
+            // 3 Sub-Tabs
+            item {
+                Surface(
+                    color = BrandColors.CardCream,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
                 ) {
-                    MarksAttSubTab.entries.forEach { tab ->
-                        val active = subTab == tab
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) BrandColors.Crimson else Color.Transparent)
-                                .clickable { subTab = tab }
-                                .testTag("subtab_${tab.name.lowercase()}")
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = null,
-                                tint = if (active) Color.White else BrandColors.InkPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.White else BrandColors.InkPrimary
-                            )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(8.dp)
+                    ) {
+                        MarksAttSubTab.entries.forEach { tab ->
+                            val active = activeSubTab == tab
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) BrandColors.Crimson else Color.Transparent)
+                                    .clickable { subTab = tab }
+                                    .testTag("subtab_${tab.name.lowercase()}")
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = null,
+                                    tint = if (active) Color.White else BrandColors.InkPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) Color.White else BrandColors.InkPrimary
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // ==================== SUB-TAB 1: STUDENT ATTENDANCE ====================
-        if (subTab == MarksAttSubTab.STUDENT_ATTENDANCE) {
+            // ==================== SUB-TAB 1: STUDENT ATTENDANCE ====================
+            if (activeSubTab == MarksAttSubTab.STUDENT_ATTENDANCE) {
             item {
                 Surface(
                     color = BrandColors.CardCream,
@@ -701,7 +709,7 @@ fun MarksAttendanceScreen(
         }
 
         // ==================== SUB-TAB 2: STAFF ATTENDANCE ====================
-        if (subTab == MarksAttSubTab.STAFF_ATTENDANCE) {
+        if (activeSubTab == MarksAttSubTab.STAFF_ATTENDANCE) {
             item {
                 Surface(
                     color = BrandColors.CardCream,
@@ -869,7 +877,7 @@ fun MarksAttendanceScreen(
         }
 
         // ==================== SUB-TAB 3: WEEKLY TEST MARKS ENTRY ====================
-        if (subTab == MarksAttSubTab.WEEKLY_MARKS) {
+        if (activeSubTab == MarksAttSubTab.WEEKLY_MARKS) {
             item {
                 Surface(
                     color = BrandColors.CardCream,
@@ -1198,6 +1206,7 @@ fun MarksAttendanceScreen(
                     Text("Save Weekly Scores", fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
         }
     }
 

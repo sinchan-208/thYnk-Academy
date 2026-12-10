@@ -34,7 +34,7 @@ data class Batch(
 )
 
 data class Student(
-    val id: String, // Internal key only; never displayed in UI
+    val id: String, // Unique Student User ID used for login (e.g. STU-101)
     val name: String,
     val batchId: String,
     val password: String, // 10-digit student login password

@@ -406,10 +406,15 @@ object AcademicCalculations {
         return "STU-$nextNum" to "98450${nextNum.toString().padStart(5, '0')}"
     }
 
-    fun validateSixDigitPin(pin: String): ValidationResult<String> {
-        val trimmed = pin.trim()
-        return if (!Regex("^\\d{6}$").matches(trimmed)) {
-            ValidationResult(valid = false, error = "Publisher PIN must be exactly 6 digits.")
+    fun validateTeacherPassword(password: String): ValidationResult<String> {
+        val trimmed = password.trim()
+        val hasLetter = trimmed.any { it.isLetter() }
+        val hasDigit = trimmed.any { it.isDigit() }
+        return if (!Regex("^[A-Za-z0-9]{10}$").matches(trimmed) || !hasLetter || !hasDigit) {
+            ValidationResult(
+                valid = false,
+                error = "Password must be 10 characters with both letters and numbers."
+            )
         } else {
             ValidationResult(valid = true, value = trimmed)
         }

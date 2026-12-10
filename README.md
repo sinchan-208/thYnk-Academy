@@ -5,8 +5,8 @@ Native Android application for **thYnk. Academy**, rewritten in **Kotlin** and *
 ## Features
 
 - **Role-Based Access Control**
-  - **Publisher / Teacher Portal**: 6-digit PIN login (`123456` demo PIN) with full analytics, attendance & marks registers, study material uploads, and student admissions management.
-  - **Student Portal**: Batch + Student selection with 10-digit numeric password login, scoped exclusively to the signed-in student's individual dashboard, report card, and class-filtered study materials.
+  - **Teacher**: 10-character alphanumeric password login (`THYNK2026A` demo password) with full analytics, attendance & marks registers, study material uploads, and student admissions management.
+  - **Student**: Batch + unique User ID (`STU-XXX`) + 10-digit numeric password login, scoped exclusively to the signed-in student's individual dashboard, report card, and class-filtered study materials.
 - **Dashboard & Analytics**:
   - Individual student KPIs, 4-week test score breakdown, interactive weekly bar and monthly trend charts rendered with Compose `Canvas`, and daily attendance logs.
   - Publisher batch-wide analytics across 6 academic batches, collapsible staff attendance summary, and student performance drill-down cards.
