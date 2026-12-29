@@ -28,10 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,20 +75,27 @@ import com.example.config.InstituteConfig
 import com.example.domain.AcademicCalculations
 import com.example.domain.ScoreDraftEntry
 import com.example.export.AcademicExportRow
+import com.example.export.ExportFormat
+import com.example.export.ExportPreviewPayload
 import com.example.export.ReportExporter
 import com.example.model.AcademicDataState
 import com.example.model.StaffAttendanceRecord
 import com.example.model.StaffAttendanceStatus
+import com.example.model.StaffMember
 import com.example.model.StudentAttendanceRecord
 import com.example.model.StudentAttendanceStatus
 import com.example.model.WeeklyTestScore
 import com.example.ui.components.CreamDropdownSelector
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.ExportBarButtons
-import com.example.ui.components.PageFlipContainer
+import com.example.ui.components.ExportPreviewDialog
 import com.example.ui.components.SelectOption
+import com.example.ui.components.SmoothGlideContainer
 import com.example.ui.theme.BrandColors
 import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,18 +129,26 @@ fun MarksAttendanceScreen(
     onUpdateStudentAttendance: (List<StudentAttendanceRecord>) -> Unit,
     onUpdateStaffAttendance: (List<StaffAttendanceRecord>) -> Unit,
     onSaveWeeklyScores: (List<WeeklyTestScore>) -> Unit,
+    onAddOrUpdateStaff: (StaffMember) -> Unit = {},
+    onDeleteStaff: (String) -> Unit = {},
+    onOpenUploadSheet: () -> Unit = {},
     onExportFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val todayDate = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     var subTab by remember { mutableStateOf(MarksAttSubTab.STUDENT_ATTENDANCE) }
     var recordsModalOpen by remember { mutableStateOf(false) }
+    var staffEditorOpen by remember { mutableStateOf(false) }
+    var editingStaff by remember { mutableStateOf<StaffMember?>(null) }
+    var deletingStaff by remember { mutableStateOf<StaffMember?>(null) }
+    var exportPreview by remember { mutableStateOf<ExportPreviewPayload?>(null) }
 
     // Student Attendance State
     var attBatchId by remember(data.batches) {
-        mutableStateOf(data.batches.firstOrNull()?.id ?: "batch-10-cbse-a")
+        mutableStateOf(data.batches.firstOrNull()?.id ?: "batch-x-cbse-1")
     }
     var attDate by remember { mutableStateOf(todayDate) }
     var attDraft by remember { mutableStateOf<Map<String, StudentAttendanceStatus?>>(emptyMap()) }
@@ -141,7 +162,7 @@ fun MarksAttendanceScreen(
 
     // Weekly Marks State
     var marksBatchId by remember(data.batches) {
-        mutableStateOf(data.batches.firstOrNull()?.id ?: "batch-10-cbse-a")
+        mutableStateOf(data.batches.firstOrNull()?.id ?: "batch-x-cbse-1")
     }
     var marksMonth by remember { mutableStateOf(InstituteConfig.AVAILABLE_MONTHS.last().key) }
     var marksWeek by remember { mutableIntStateOf(1) }
@@ -149,6 +170,7 @@ fun MarksAttendanceScreen(
     var maxMarksRaw by remember { mutableStateOf("20") }
     var maxMarksError by remember { mutableStateOf("") }
     var testTitle by remember { mutableStateOf("Week 1 Assessment") }
+    var loadedTestTitle by remember { mutableStateOf("Week 1 Assessment") }
     var scoreInputs by remember { mutableStateOf<Map<String, ScoreDraftEntry>>(emptyMap()) }
     var marksSavedNotice by remember { mutableStateOf("") }
 
@@ -174,22 +196,27 @@ fun MarksAttendanceScreen(
 
     // Sync Student Attendance Draft
     LaunchedEffect(attBatchId, attDate, attBatchStudents, data.studentAttendance) {
-        val next = mutableMapOf<String, StudentAttendanceStatus?>()
+        val statusByStudent = data.studentAttendance
+            .asSequence()
+            .filter { it.batchId == attBatchId && it.date == attDate }
+            .associate { it.studentId to it.status }
+        val next = HashMap<String, StudentAttendanceStatus?>(attBatchStudents.size)
         for (st in attBatchStudents) {
-            val rec = data.studentAttendance.firstOrNull {
-                it.batchId == attBatchId && it.date == attDate && it.studentId == st.id
-            }
-            next[st.id] = rec?.status
+            next[st.id] = statusByStudent[st.id]
         }
         attDraft = next
     }
 
     // Sync Staff Attendance Draft
     LaunchedEffect(staffDate, data.staff, data.staffAttendance) {
-        val nextS = mutableMapOf<String, StaffAttendanceStatus?>()
-        val nextR = mutableMapOf<String, String>()
+        val recByStaff = data.staffAttendance
+            .asSequence()
+            .filter { it.date == staffDate }
+            .associateBy { it.staffId }
+        val nextS = HashMap<String, StaffAttendanceStatus?>(data.staff.size)
+        val nextR = HashMap<String, String>(data.staff.size)
         for (m in data.staff) {
-            val rec = data.staffAttendance.firstOrNull { it.staffId == m.id && it.date == staffDate }
+            val rec = recByStaff[m.id]
             nextS[m.id] = rec?.status
             nextR[m.id] = rec?.remarks ?: ""
         }
@@ -202,14 +229,19 @@ fun MarksAttendanceScreen(
         if (matchingWeeklyScores.isNotEmpty()) {
             maxMarksRaw = AcademicCalculations.formatMarkNumber(matchingWeeklyScores.first().maxMarks)
             maxMarksError = ""
-            testTitle = matchingWeeklyScores.first().testTitle
+            val titleFromFirst = matchingWeeklyScores.first().testTitle
+            testTitle = titleFromFirst
+            loadedTestTitle = titleFromFirst
         } else {
-            testTitle = "$marksSubject · Week $marksWeek Test"
+            val defaultTitle = "$marksSubject · Week $marksWeek Test"
+            testTitle = defaultTitle
+            loadedTestTitle = defaultTitle
         }
 
-        val next = mutableMapOf<String, ScoreDraftEntry>()
+        val scoreByStudent = matchingWeeklyScores.associateBy { it.studentId }
+        val next = HashMap<String, ScoreDraftEntry>(marksBatchStudents.size)
         for (st in marksBatchStudents) {
-            val existing = matchingWeeklyScores.firstOrNull { it.studentId == st.id }
+            val existing = scoreByStudent[st.id]
             if (existing != null) {
                 next[st.id] = ScoreDraftEntry(
                     raw = if (existing.isAbsent || existing.marksScored == null) {
@@ -269,16 +301,29 @@ fun MarksAttendanceScreen(
             .sortedWith(compareByDescending<SavedTestGroupItem> { it.month }.thenByDescending { it.week })
     }
 
-    val marksExportRows = remember(marksBatchStudents, marksMonth, data.weeklyScores, data.studentAttendance) {
-        marksBatchStudents.map { st ->
-            AcademicExportRow(
-                performance = AcademicCalculations.computeStudentMonthlyPerformance(
-                    st, "ALL", marksMonth, data.weeklyScores
-                ),
-                attendance = AcademicCalculations.computeStudentAttendanceSummary(
-                    st.id, marksMonth, data.studentAttendance
-                )
+    val marksExportRows = remember(subTab, marksBatchStudents, marksBatchId, marksMonth, data.weeklyScores, data.studentAttendance) {
+        if (subTab != MarksAttSubTab.WEEKLY_MARKS) {
+            emptyList()
+        } else {
+            val perfSummary = AcademicCalculations.computeBatchSubjectSummary(
+                students = marksBatchStudents,
+                batchId = marksBatchId,
+                subject = "ALL",
+                month = marksMonth,
+                allScores = data.weeklyScores
             )
+            val attGrouped = data.studentAttendance
+                .asSequence()
+                .filter { it.date.startsWith(marksMonth) }
+                .groupBy { it.studentId }
+            perfSummary.performances.map { perf ->
+                AcademicExportRow(
+                    performance = perf,
+                    attendance = AcademicCalculations.computeStudentAttendanceSummary(
+                        perf.studentId, InstituteConfig.ALL_MONTHS_KEY, attGrouped[perf.studentId].orEmpty()
+                    )
+                )
+            }
         }
     }
 
@@ -294,11 +339,13 @@ fun MarksAttendanceScreen(
     }
 
     fun discardStudentAttendance() {
-        val next = mutableMapOf<String, StudentAttendanceStatus?>()
+        val statusByStudent = data.studentAttendance
+            .asSequence()
+            .filter { it.batchId == attBatchId && it.date == attDate }
+            .associate { it.studentId to it.status }
+        val next = HashMap<String, StudentAttendanceStatus?>(attBatchStudents.size)
         for (st in attBatchStudents) {
-            next[st.id] = data.studentAttendance.firstOrNull {
-                it.batchId == attBatchId && it.date == attDate && it.studentId == st.id
-            }?.status
+            next[st.id] = statusByStudent[st.id]
         }
         attDraft = next
         attBanner = ""
@@ -313,10 +360,14 @@ fun MarksAttendanceScreen(
     }
 
     fun discardStaffAttendance() {
-        val nextS = mutableMapOf<String, StaffAttendanceStatus?>()
-        val nextR = mutableMapOf<String, String>()
+        val recByStaff = data.staffAttendance
+            .asSequence()
+            .filter { it.date == staffDate }
+            .associateBy { it.staffId }
+        val nextS = HashMap<String, StaffAttendanceStatus?>(data.staff.size)
+        val nextR = HashMap<String, String>(data.staff.size)
         for (m in data.staff) {
-            val rec = data.staffAttendance.firstOrNull { it.staffId == m.id && it.date == staffDate }
+            val rec = recByStaff[m.id]
             nextS[m.id] = rec?.status
             nextR[m.id] = rec?.remarks ?: ""
         }
@@ -360,45 +411,58 @@ fun MarksAttendanceScreen(
         val newRecords = mutableListOf<WeeklyTestScore>()
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
 
+        val titleEdited = testTitle.trim() != loadedTestTitle.trim()
         for (st in marksBatchStudents) {
+            val existing = matchingWeeklyScores.firstOrNull { it.studentId.equals(st.id, ignoreCase = true) }
             val entry = nextInputs[st.id] ?: ScoreDraftEntry()
+            val resolvedTitle = if (!titleEdited && existing != null && existing.testTitle.isNotBlank()) {
+                existing.testTitle
+            } else {
+                testTitle.trim().ifEmpty { "Week $marksWeek Test" }
+            }
             if (entry.isAbsent) {
-                newRecords.add(
-                    WeeklyTestScore(
-                        id = "${marksBatchId}_${marksMonth}_${marksWeek}_${st.id}",
-                        studentId = st.id,
-                        batchId = marksBatchId,
-                        subject = marksSubject,
-                        month = marksMonth,
-                        week = marksWeek,
-                        testTitle = testTitle.trim().ifEmpty { "Week $marksWeek Test" },
-                        maxMarks = validMax,
-                        marksScored = null,
-                        isAbsent = true,
-                        updatedAt = nowIso
-                    )
+                val candidate = WeeklyTestScore(
+                    id = existing?.id ?: "${marksBatchId}_${marksMonth}_${marksWeek}_${st.id}",
+                    studentId = st.id,
+                    batchId = marksBatchId,
+                    subject = marksSubject,
+                    month = marksMonth,
+                    week = marksWeek,
+                    testTitle = resolvedTitle,
+                    maxMarks = validMax,
+                    marksScored = null,
+                    isAbsent = true,
+                    updatedAt = nowIso
                 )
+                if (existing != null && !AcademicCalculations.hasWeeklyScoreChanged(existing, candidate)) {
+                    newRecords.add(existing)
+                } else {
+                    newRecords.add(candidate)
+                }
             } else {
                 val v = AcademicCalculations.validateWeeklyScoreInput(entry.raw, validMax)
                 if (!v.valid || v.value == null) {
                     hasErrors = true
                     nextInputs[st.id] = entry.copy(error = v.error)
                 } else {
-                    newRecords.add(
-                        WeeklyTestScore(
-                            id = "${marksBatchId}_${marksMonth}_${marksWeek}_${st.id}",
-                            studentId = st.id,
-                            batchId = marksBatchId,
-                            subject = marksSubject,
-                            month = marksMonth,
-                            week = marksWeek,
-                            testTitle = testTitle.trim().ifEmpty { "Week $marksWeek Test" },
-                            maxMarks = validMax,
-                            marksScored = v.value,
-                            isAbsent = false,
-                            updatedAt = nowIso
-                        )
+                    val candidate = WeeklyTestScore(
+                        id = existing?.id ?: "${marksBatchId}_${marksMonth}_${marksWeek}_${st.id}",
+                        studentId = st.id,
+                        batchId = marksBatchId,
+                        subject = marksSubject,
+                        month = marksMonth,
+                        week = marksWeek,
+                        testTitle = resolvedTitle,
+                        maxMarks = validMax,
+                        marksScored = v.value,
+                        isAbsent = false,
+                        updatedAt = nowIso
                     )
+                    if (existing != null && !AcademicCalculations.hasWeeklyScoreChanged(existing, candidate)) {
+                        newRecords.add(existing)
+                    } else {
+                        newRecords.add(candidate)
+                    }
                 }
             }
         }
@@ -410,7 +474,10 @@ fun MarksAttendanceScreen(
         }
 
         val merged = data.weeklyScores.filterNot {
-            it.batchId == marksBatchId && it.month == marksMonth && it.week == marksWeek
+            it.batchId == marksBatchId &&
+                it.month == marksMonth &&
+                it.week == marksWeek &&
+                it.subject.equals(marksSubject, ignoreCase = true)
         } + newRecords
         onSaveWeeklyScores(merged)
         marksSavedNotice = "Saved Week $marksWeek $marksSubject marks (out of ${AcademicCalculations.formatMarkNumber(validMax)}) for ${marksBatchStudents.size} students."
@@ -440,11 +507,14 @@ fun MarksAttendanceScreen(
         marksSavedNotice = ""
     }
 
-    PageFlipContainer(
+    LaunchedEffect(marksBatchId, marksWeek) {
+        marksSubject = InstituteConfig.weeklySubjectSchedule(marksBatchId)[marksWeek] ?: "Mathematics"
+    }
+
+    SmoothGlideContainer(
         targetState = subTab,
         orderProvider = { it.ordinal },
-        durationMillis = 540,
-        pageBackground = BrandColors.WarmParchment,
+        durationMillis = 240,
         modifier = modifier
             .fillMaxSize()
             .testTag("marks_attendance_view")
@@ -457,43 +527,76 @@ fun MarksAttendanceScreen(
             // Header
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column {
-                        Text(
-                            text = "Marks & Attendance Entry",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = BrandColors.InkPrimary
-                        )
-                        Text(
-                            text = "Publisher workspace for daily attendance registers and weekly test scores",
-                            fontSize = 13.5.sp,
-                            color = BrandColors.InkSecondary
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { recordsModalOpen = true },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = BrandColors.CardCream,
-                            contentColor = BrandColors.InkPrimary
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
-                            .testTag("view_all_records_button")
+                    com.example.ui.components.ObsidianChromeDarkCard(
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 6.dp,
+                        borderWidth = 0.75.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.History, contentDescription = null, tint = BrandColors.Crimson, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Edit / View All Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Text(
+                                text = "Marks & Attendance Entry",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = BrandColors.PureWhite
+                            )
+                            Text(
+                                text = "Admin workspace for daily attendance registers and weekly test scores",
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = BrandColors.AquaIce
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { recordsModalOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, BrandColors.DeepNavy.copy(alpha = 0.25f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = BrandColors.AquaIceSoft,
+                                contentColor = BrandColors.DeepNavy
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("view_all_records_button")
+                        ) {
+                            Icon(Icons.Filled.History, contentDescription = null, tint = BrandColors.DeepNavy, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("All Records", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onOpenUploadSheet,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrandColors.Crimson,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .testTag("marks_upload_excel_pdf_button")
+                        ) {
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Upload Excel / PDF", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
 
             // 3 Sub-Tabs
             item {
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -508,7 +611,13 @@ fun MarksAttendanceScreen(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) BrandColors.Crimson else Color.Transparent)
+                                    .then(
+                                        if (active) {
+                                            Modifier.background(BrandColors.WarmIvory)
+                                        } else {
+                                            Modifier.background(Color.Transparent)
+                                        }
+                                    )
                                     .clickable { subTab = tab }
                                     .testTag("subtab_${tab.name.lowercase()}")
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -516,7 +625,7 @@ fun MarksAttendanceScreen(
                                 Icon(
                                     imageVector = tab.icon,
                                     contentDescription = null,
-                                    tint = if (active) Color.White else BrandColors.InkPrimary,
+                                    tint = if (active) BrandColors.OxfordNavy else BrandColors.WarmIvory,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -524,7 +633,7 @@ fun MarksAttendanceScreen(
                                     text = tab.label,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (active) Color.White else BrandColors.InkPrimary
+                                    color = if (active) BrandColors.OxfordNavy else BrandColors.WarmIvory
                                 )
                             }
                         }
@@ -535,10 +644,10 @@ fun MarksAttendanceScreen(
             // ==================== SUB-TAB 1: STUDENT ATTENDANCE ====================
             if (activeSubTab == MarksAttSubTab.STUDENT_ATTENDANCE) {
             item {
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -586,19 +695,40 @@ fun MarksAttendanceScreen(
                         ExportBarButtons(
                             compact = true,
                             onExportPdf = {
+                                val studentsSnapshot = attBatchStudents
+                                val recordsSnapshot = data.studentAttendance
                                 val batchName = AcademicCalculations.getBatchName(data.batches, attBatchId)
-                                val file = ReportExporter.exportStudentAttendancePDF(context, attBatchStudents, data.studentAttendance, batchName, attDate)
-                                onExportFeedback("Exported $file")
+                                val dateSnapshot = attDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStudentAttendancePreview(context, ExportFormat.PDF, studentsSnapshot, recordsSnapshot, batchName, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportExcel = {
+                                val studentsSnapshot = attBatchStudents
+                                val recordsSnapshot = data.studentAttendance
                                 val batchName = AcademicCalculations.getBatchName(data.batches, attBatchId)
-                                val file = ReportExporter.exportStudentAttendanceExcel(context, attBatchStudents, data.studentAttendance, batchName, attDate)
-                                onExportFeedback("Exported $file")
+                                val dateSnapshot = attDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStudentAttendancePreview(context, ExportFormat.EXCEL, studentsSnapshot, recordsSnapshot, batchName, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportWord = {
+                                val studentsSnapshot = attBatchStudents
+                                val recordsSnapshot = data.studentAttendance
                                 val batchName = AcademicCalculations.getBatchName(data.batches, attBatchId)
-                                val file = ReportExporter.exportStudentAttendanceWord(context, attBatchStudents, data.studentAttendance, batchName, attDate)
-                                onExportFeedback("Exported $file")
+                                val dateSnapshot = attDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStudentAttendancePreview(context, ExportFormat.WORD, studentsSnapshot, recordsSnapshot, batchName, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             }
                         )
                     }
@@ -622,12 +752,16 @@ fun MarksAttendanceScreen(
                 }
             }
 
-            items(attBatchStudents, key = { it.id }) { st ->
+            items(
+                items = attBatchStudents,
+                key = { it.id },
+                contentType = { "student_attendance_card" }
+            ) { st ->
                 val status = attDraft[st.id]
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 3.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -635,9 +769,17 @@ fun MarksAttendanceScreen(
                             .fillMaxWidth()
                             .padding(14.dp)
                     ) {
-                        Column {
-                            Text(st.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.InkPrimary)
-                            Text("Parent: ${st.parentName}", fontSize = 12.sp, color = BrandColors.InkSecondary)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(st.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.PureWhite)
+                            Text(
+                                text = buildString {
+                                    append(st.id)
+                                    if (st.schoolName.isNotBlank()) append(" · ${st.schoolName}")
+                                },
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = BrandColors.OnNavyMuted
+                            )
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -647,15 +789,20 @@ fun MarksAttendanceScreen(
                                 val active = status == option
                                 val bgColor = when {
                                     active && option == StudentAttendanceStatus.PRESENT -> BrandColors.EmeraldSuccess
-                                    active && option == StudentAttendanceStatus.ABSENT -> BrandColors.Crimson
+                                    active && option == StudentAttendanceStatus.ABSENT -> BrandColors.RedAbsentBg
                                     active && option == StudentAttendanceStatus.LATE -> BrandColors.AmberWarning
                                     else -> BrandColors.InputCream
+                                }
+                                val labelColor = when {
+                                    active && option == StudentAttendanceStatus.LATE -> BrandColors.AmberOnFill
+                                    active -> Color.White
+                                    else -> BrandColors.InkPrimary
                                 }
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .defaultMinSize(minHeight = 42.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(bgColor)
                                         .border(
@@ -673,7 +820,7 @@ fun MarksAttendanceScreen(
                                         text = option.label,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.White else BrandColors.InkPrimary
+                                        color = labelColor
                                     )
                                 }
                             }
@@ -711,10 +858,10 @@ fun MarksAttendanceScreen(
         // ==================== SUB-TAB 2: STAFF ATTENDANCE ====================
         if (activeSubTab == MarksAttSubTab.STAFF_ATTENDANCE) {
             item {
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -729,19 +876,59 @@ fun MarksAttendanceScreen(
                             },
                             testTag = "staff_date_picker"
                         )
+                        Button(
+                            onClick = {
+                                editingStaff = null
+                                staffEditorOpen = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrandColors.Crimson,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("add_staff_member_button")
+                        ) {
+                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Add Staff Member", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         ExportBarButtons(
                             compact = true,
                             onExportPdf = {
-                                val file = ReportExporter.exportStaffAttendancePDF(context, data.staff, data.staffAttendance, staffDate)
-                                onExportFeedback("Exported $file")
+                                val staffSnapshot = data.staff
+                                val recordsSnapshot = data.staffAttendance
+                                val dateSnapshot = staffDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStaffAttendancePreview(context, ExportFormat.PDF, staffSnapshot, recordsSnapshot, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportExcel = {
-                                val file = ReportExporter.exportStaffAttendanceExcel(context, data.staff, data.staffAttendance, staffDate)
-                                onExportFeedback("Exported $file")
+                                val staffSnapshot = data.staff
+                                val recordsSnapshot = data.staffAttendance
+                                val dateSnapshot = staffDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStaffAttendancePreview(context, ExportFormat.EXCEL, staffSnapshot, recordsSnapshot, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportWord = {
-                                val file = ReportExporter.exportStaffAttendanceWord(context, data.staff, data.staffAttendance, staffDate)
-                                onExportFeedback("Exported $file")
+                                val staffSnapshot = data.staff
+                                val recordsSnapshot = data.staffAttendance
+                                val dateSnapshot = staffDate
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildStaffAttendancePreview(context, ExportFormat.WORD, staffSnapshot, recordsSnapshot, dateSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             }
                         )
                     }
@@ -765,13 +952,17 @@ fun MarksAttendanceScreen(
                 }
             }
 
-            items(data.staff, key = { it.id }) { member ->
+            items(
+                items = data.staff,
+                key = { it.id },
+                contentType = { "staff_attendance_card" }
+            ) { member ->
                 val status = staffStatusDraft[member.id]
                 val remark = staffRemarksDraft[member.id] ?: ""
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 3.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -779,13 +970,42 @@ fun MarksAttendanceScreen(
                             .fillMaxWidth()
                             .padding(14.dp)
                     ) {
-                        Column {
-                            Text(member.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.InkPrimary)
-                            Text(
-                                text = "${member.id} · ${member.roleTitle} · ${member.department}",
-                                fontSize = 12.sp,
-                                color = BrandColors.InkSecondary
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(member.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BrandColors.PureWhite)
+                                Text(
+                                    text = "${member.id} · ${member.roleTitle} · ${member.department}",
+                                    fontSize = 12.sp,
+                                    color = BrandColors.OnNavyMuted
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        editingStaff = member
+                                        staffEditorOpen = true
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = "Edit staff ${member.name}",
+                                        tint = BrandColors.WarmIvory
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deletingStaff = member }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "Delete staff ${member.name}",
+                                        tint = BrandColors.OnNavyDanger
+                                    )
+                                }
+                            }
                         }
 
                         Row(
@@ -796,15 +1016,20 @@ fun MarksAttendanceScreen(
                                 val active = status == option
                                 val bgColor = when {
                                     active && option == StaffAttendanceStatus.PRESENT -> BrandColors.EmeraldSuccess
-                                    active && option == StaffAttendanceStatus.ABSENT -> BrandColors.Crimson
+                                    active && option == StaffAttendanceStatus.ABSENT -> BrandColors.RedAbsentBg
                                     active && option == StaffAttendanceStatus.HALF_DAY -> BrandColors.AmberWarning
                                     else -> BrandColors.InputCream
+                                }
+                                val labelColor = when {
+                                    active && option == StaffAttendanceStatus.HALF_DAY -> BrandColors.AmberOnFill
+                                    active -> Color.White
+                                    else -> BrandColors.InkPrimary
                                 }
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .defaultMinSize(minHeight = 42.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(bgColor)
                                         .border(
@@ -822,7 +1047,7 @@ fun MarksAttendanceScreen(
                                         text = option.shortLabel,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.White else BrandColors.InkPrimary
+                                        color = labelColor
                                     )
                                 }
                             }
@@ -879,21 +1104,23 @@ fun MarksAttendanceScreen(
         // ==================== SUB-TAB 3: WEEKLY TEST MARKS ENTRY ====================
         if (activeSubTab == MarksAttSubTab.WEEKLY_MARKS) {
             item {
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(14.dp)
                     ) {
+                        val batchSchedule = InstituteConfig.weeklySubjectSchedule(marksBatchId)
                         CreamDropdownSelector(
                             label = "Batch",
                             selectedValue = marksBatchId,
                             options = batchOptions,
-                            onSelect = {
-                                marksBatchId = it
+                            onSelect = { nextBatch ->
+                                marksBatchId = nextBatch
+                                marksSubject = InstituteConfig.weeklySubjectSchedule(nextBatch)[marksWeek] ?: "Mathematics"
                                 marksSavedNotice = ""
                             }
                         )
@@ -912,25 +1139,27 @@ fun MarksAttendanceScreen(
                                 label = "Week",
                                 selectedValue = marksWeek,
                                 options = InstituteConfig.WEEKS.map {
-                                    SelectOption(it, "Week $it (${InstituteConfig.WEEKLY_SUBJECT_SCHEDULE[it]})")
+                                    SelectOption(it, "Week $it")
                                 },
                                 onSelect = { nextWeek ->
                                     marksWeek = nextWeek
-                                    marksSubject = InstituteConfig.WEEKLY_SUBJECT_SCHEDULE[nextWeek] ?: "Mathematics"
+                                    marksSubject = batchSchedule[nextWeek] ?: "Mathematics"
                                     marksSavedNotice = ""
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                testTag = "marks_week_selector"
                             )
                         }
 
+                        val resolvedSubject = batchSchedule[marksWeek] ?: marksSubject
                         CreamDropdownSelector(
                             label = "Test Subject",
-                            selectedValue = marksSubject,
-                            options = InstituteConfig.DEFAULT_SUBJECTS.map { SelectOption(it, it) },
-                            onSelect = {
-                                marksSubject = it
-                                marksSavedNotice = ""
-                            }
+                            selectedValue = resolvedSubject,
+                            options = listOf(SelectOption(resolvedSubject, resolvedSubject)),
+                            onSelect = {},
+                            enabled = false,
+                            showTrailingIcon = false,
+                            testTag = "marks_subject_display"
                         )
 
                         OutlinedTextField(
@@ -946,8 +1175,12 @@ fun MarksAttendanceScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = BrandColors.InputCream,
                                 unfocusedContainerColor = BrandColors.InputCream,
-                                focusedBorderColor = BrandColors.Crimson,
-                                unfocusedBorderColor = BrandColors.OutlineStrong
+                                focusedTextColor = BrandColors.OxfordNavy,
+                                unfocusedTextColor = BrandColors.OxfordNavy,
+                                focusedLabelColor = BrandColors.WarmIvory,
+                                unfocusedLabelColor = BrandColors.InkMuted,
+                                focusedBorderColor = BrandColors.WarmIvory,
+                                unfocusedBorderColor = BrandColors.WarmIvory.copy(alpha = 0.45f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -957,7 +1190,7 @@ fun MarksAttendanceScreen(
                                 text = "Maximum Marks (Adjustable)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = BrandColors.InkPrimary
+                                color = BrandColors.WarmIvory
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -973,14 +1206,14 @@ fun MarksAttendanceScreen(
                                         fontFamily = JetBrainsMonoFamily,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (maxMarksError.isNotEmpty()) BrandColors.CrimsonDark else BrandColors.InkPrimary
+                                        color = if (maxMarksError.isNotEmpty()) BrandColors.RedAbsentBg else BrandColors.InkPrimary
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = BrandColors.InputCream,
                                         unfocusedContainerColor = BrandColors.InputCream,
                                         focusedBorderColor = BrandColors.Crimson,
-                                        unfocusedBorderColor = if (maxMarksError.isNotEmpty()) BrandColors.Crimson else BrandColors.OutlineStrong
+                                        unfocusedBorderColor = if (maxMarksError.isNotEmpty()) BrandColors.RedAbsentBg else BrandColors.OutlineStrong
                                     ),
                                     modifier = Modifier
                                         .width(96.dp)
@@ -1023,7 +1256,7 @@ fun MarksAttendanceScreen(
                                     text = maxMarksError,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = BrandColors.CrimsonDark
+                                    color = BrandColors.OnNavyDanger
                                 )
                             }
                         }
@@ -1031,19 +1264,37 @@ fun MarksAttendanceScreen(
                         ExportBarButtons(
                             compact = true,
                             onExportPdf = {
+                                val rowsSnapshot = marksExportRows
                                 val batchName = AcademicCalculations.getBatchName(data.batches, marksBatchId)
-                                val file = ReportExporter.exportAcademicReportPDF(context, marksExportRows, batchName, "ALL", marksMonthLabel)
-                                onExportFeedback("Exported $file")
+                                val labelSnapshot = marksMonthLabel
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildAcademicReportPreview(context, ExportFormat.PDF, rowsSnapshot, batchName, "ALL", labelSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportExcel = {
+                                val rowsSnapshot = marksExportRows
                                 val batchName = AcademicCalculations.getBatchName(data.batches, marksBatchId)
-                                val file = ReportExporter.exportAcademicReportExcel(context, marksExportRows, batchName, "ALL", marksMonthLabel)
-                                onExportFeedback("Exported $file")
+                                val labelSnapshot = marksMonthLabel
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildAcademicReportPreview(context, ExportFormat.EXCEL, rowsSnapshot, batchName, "ALL", labelSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             },
                             onExportWord = {
+                                val rowsSnapshot = marksExportRows
                                 val batchName = AcademicCalculations.getBatchName(data.batches, marksBatchId)
-                                val file = ReportExporter.exportAcademicReportWord(context, marksExportRows, batchName, "ALL", marksMonthLabel)
-                                onExportFeedback("Exported $file")
+                                val labelSnapshot = marksMonthLabel
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.IO) {
+                                        ReportExporter.buildAcademicReportPreview(context, ExportFormat.WORD, rowsSnapshot, batchName, "ALL", labelSnapshot)
+                                    }
+                                    exportPreview = preview
+                                }
                             }
                         )
                     }
@@ -1067,13 +1318,17 @@ fun MarksAttendanceScreen(
                 }
             }
 
-            items(marksBatchStudents, key = { it.id }) { st ->
+            items(
+                items = marksBatchStudents,
+                key = { it.id },
+                contentType = { "weekly_marks_card" }
+            ) { st ->
                 val entry = scoreInputs[st.id] ?: ScoreDraftEntry()
                 val maxLabel = AcademicCalculations.formatMarkNumber(parsedMaxMarks)
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 3.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1090,7 +1345,7 @@ fun MarksAttendanceScreen(
                                 text = st.name,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = BrandColors.InkPrimary,
+                                color = BrandColors.PureWhite,
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -1132,7 +1387,7 @@ fun MarksAttendanceScreen(
                                         fontFamily = JetBrainsMonoFamily,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (entry.error != null) BrandColors.CrimsonDark else BrandColors.InkPrimary
+                                        color = if (entry.error != null) BrandColors.RedAbsentBg else BrandColors.InkPrimary
                                     ),
                                     shape = RoundedCornerShape(10.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -1140,7 +1395,7 @@ fun MarksAttendanceScreen(
                                         unfocusedContainerColor = BrandColors.InputCream,
                                         disabledContainerColor = BrandColors.BorderCream,
                                         focusedBorderColor = BrandColors.Crimson,
-                                        unfocusedBorderColor = if (entry.error != null) BrandColors.Crimson else BrandColors.OutlineStrong
+                                        unfocusedBorderColor = if (entry.error != null) BrandColors.RedAbsentBg else BrandColors.OutlineStrong
                                     ),
                                     modifier = Modifier.width(126.dp)
                                 )
@@ -1150,10 +1405,10 @@ fun MarksAttendanceScreen(
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (entry.isAbsent) BrandColors.Crimson else BrandColors.InputCream)
+                                        .background(if (entry.isAbsent) BrandColors.RedAbsentBg else BrandColors.InputCream)
                                         .border(
                                             1.dp,
-                                            if (entry.isAbsent) BrandColors.Crimson else BrandColors.OutlineSubtle,
+                                            if (entry.isAbsent) BrandColors.RedAbsentBg else BrandColors.OutlineSubtle,
                                             RoundedCornerShape(10.dp)
                                         )
                                         .clickable {
@@ -1181,7 +1436,7 @@ fun MarksAttendanceScreen(
                                 text = entry.error,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = BrandColors.CrimsonDark
+                                color = BrandColors.OnNavyDanger
                             )
                         }
                     }
@@ -1211,44 +1466,59 @@ fun MarksAttendanceScreen(
     }
 
     // Edit / View All Records Modal
+    val activePreview = exportPreview
+    if (activePreview != null) {
+        ExportPreviewDialog(
+            payload = activePreview,
+            onDownloaded = { msg -> onExportFeedback(msg) },
+            onDismiss = { exportPreview = null }
+        )
+    }
+
     if (recordsModalOpen) {
         Dialog(
             onDismissRequest = { recordsModalOpen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Surface(
-                color = BrandColors.CardCream,
+            com.example.ui.components.ObsidianChromeOpaqueMatteCard(
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, BrandColors.OutlineStrong),
+                shadowElevation = 14.dp,
+                borderWidth = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .padding(vertical = 24.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .background(com.example.ui.theme.ObsidianChrome.darkChromeMatteGradient(alpha = 1.0f))
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Saved Attendance & Weekly Test Records",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = BrandColors.InkPrimary
-                            )
-                            Text(
-                                text = "Select any saved register or test to open and edit immediately",
-                                fontSize = 12.sp,
-                                color = BrandColors.InkSecondary
-                            )
-                        }
-                        IconButton(onClick = { recordsModalOpen = false }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close saved records modal", tint = BrandColors.InkSecondary)
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Saved Attendance & Weekly Test Records",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = BrandColors.PureWhite
+                                )
+                                Text(
+                                    text = "Select any saved register or test to open and edit immediately",
+                                    fontSize = 12.sp,
+                                    color = BrandColors.AquaIce
+                                )
+                            }
+                            IconButton(onClick = { recordsModalOpen = false }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close saved records modal", tint = BrandColors.PureWhite)
+                            }
                         }
                     }
-                    HorizontalDivider(color = BrandColors.OutlineSubtle)
+                    HorizontalDivider(color = BrandColors.OceanTeal.copy(alpha = 0.45f))
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1265,8 +1535,7 @@ fun MarksAttendanceScreen(
                         )
                         Surface(
                             color = BrandColors.InputCream.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column {
                                 savedTestGroups.forEachIndexed { idx, g ->
@@ -1290,10 +1559,9 @@ fun MarksAttendanceScreen(
                                             Text(
                                                 text = "${g.subject} · Week ${g.week} (${g.testTitle})",
                                                 fontSize = 13.5.sp,
+                                                lineHeight = 18.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = BrandColors.InkPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = BrandColors.InkPrimary
                                             )
                                             Text(
                                                 text = "${AcademicCalculations.getBatchName(data.batches, g.batchId)} · ${g.month} · Max ${AcademicCalculations.formatMarkNumber(g.maxMarks)}",
@@ -1321,8 +1589,7 @@ fun MarksAttendanceScreen(
                         )
                         Surface(
                             color = BrandColors.InputCream.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column {
                                 savedAttendanceDates.take(12).forEachIndexed { idx, d ->
@@ -1370,6 +1637,217 @@ fun MarksAttendanceScreen(
             }
         }
     }
+
+    if (staffEditorOpen) {
+        StaffEditorDialog(
+            existingStaff = data.staff,
+            editing = editingStaff,
+            onSave = { member ->
+                onAddOrUpdateStaff(member)
+                staffEditorOpen = false
+                editingStaff = null
+            },
+            onDismiss = {
+                staffEditorOpen = false
+                editingStaff = null
+            }
+        )
+    }
+
+    deletingStaff?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingStaff = null },
+            containerColor = BrandColors.WarmIvorySoft,
+            titleContentColor = BrandColors.InkPrimary,
+            textContentColor = BrandColors.InkSecondary,
+            title = { Text("Delete Staff Member?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Remove ${target.name} (${target.id}) and their attendance entries from the staff directory?",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteStaff(target.id)
+                        deletingStaff = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandColors.RedAbsentBg,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Delete", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { deletingStaff = null }) {
+                    Text("Cancel", color = BrandColors.InkSecondary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StaffEditorDialog(
+    existingStaff: List<StaffMember>,
+    editing: StaffMember?,
+    onSave: (StaffMember) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember(editing) { mutableStateOf(editing?.name ?: "") }
+    var roleTitle by remember(editing) { mutableStateOf(editing?.roleTitle ?: "") }
+    var department by remember(editing) { mutableStateOf(editing?.department ?: "") }
+    var errorMsg by remember { mutableStateOf("") }
+
+    val nextId = remember(editing, existingStaff) {
+        editing?.id ?: run {
+            val maxNum = existingStaff.mapNotNull {
+                it.id.removePrefix("FAC-").toIntOrNull()
+            }.maxOrNull() ?: 0
+            "FAC-%02d".format(maxNum + 1)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        com.example.ui.components.ObsidianChromeOpaqueMatteCard(
+            shape = RoundedCornerShape(22.dp),
+            shadowElevation = 14.dp,
+            borderWidth = 0.dp,
+            modifier = Modifier.fillMaxWidth(0.92f)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(com.example.ui.theme.ObsidianChrome.darkChromeMatteGradient(alpha = 1.0f))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = if (editing != null) "Edit Staff Member" else "Add Staff Member",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BrandColors.PureWhite
+                            )
+                            Text(
+                                text = "ID: $nextId",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.5.sp,
+                                color = BrandColors.AquaIce
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = BrandColors.PureWhite)
+                        }
+                    }
+                }
+                HorizontalDivider(color = BrandColors.OceanTeal.copy(alpha = 0.45f))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(20.dp)
+                ) {
+
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = BrandColors.InputCream,
+                    unfocusedContainerColor = BrandColors.InputCream,
+                    focusedBorderColor = BrandColors.Crimson,
+                    unfocusedBorderColor = BrandColors.OutlineStrong
+                )
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errorMsg = "" },
+                    label = { Text("Full Name *") },
+                    placeholder = { Text("e.g. Prof. Meera Nair") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = roleTitle,
+                    onValueChange = { roleTitle = it; errorMsg = "" },
+                    label = { Text("Role / Designation *") },
+                    placeholder = { Text("e.g. Senior Physics Faculty") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = department,
+                    onValueChange = { department = it; errorMsg = "" },
+                    label = { Text("Department / Subject *") },
+                    placeholder = { Text("e.g. Physics") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMsg.isNotEmpty()) {
+                    Text(
+                        text = errorMsg,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BrandColors.RedAbsentBg
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = BrandColors.InputCream),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = BrandColors.InkPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            if (name.isBlank() || roleTitle.isBlank() || department.isBlank()) {
+                                errorMsg = "Please fill in name, role, and department."
+                                return@Button
+                            }
+                            onSave(
+                                StaffMember(
+                                    id = nextId,
+                                    name = name.trim(),
+                                    roleTitle = roleTitle.trim(),
+                                    department = department.trim()
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BrandColors.Crimson,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text(if (editing != null) "Save Changes" else "Add Staff", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1379,11 +1857,10 @@ private fun UnsavedChangesBar(
     onDiscard: () -> Unit,
     onSave: () -> Unit
 ) {
-    Surface(
-        color = BrandColors.CardCream,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(2.dp, BrandColors.Crimson),
-        shadowElevation = 6.dp,
+    com.example.ui.components.ObsidianChromeOpaqueMatteCard(
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 10.dp,
+        borderWidth = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1422,7 +1899,7 @@ private fun UnsavedChangesBar(
                 ) {
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(saveLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1434,7 +1911,6 @@ private fun SuccessNoticeBanner(text: String) {
     Surface(
         color = BrandColors.InputCream,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, BrandColors.EmeraldSuccess.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(

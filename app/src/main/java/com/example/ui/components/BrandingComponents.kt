@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,7 +64,9 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -71,10 +76,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.config.InstituteConfig
 import com.example.ui.theme.BrandColors
-import com.example.ui.theme.DynaPuffFamily
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.PlusJakartaSansFamily
+import com.example.ui.theme.MontserratFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -92,7 +97,7 @@ fun AcademicEmblem(
     variant: EmblemVariant = EmblemVariant.DARK,
     modifier: Modifier = Modifier
 ) {
-    val outerStroke = if (variant == EmblemVariant.LIGHT) BrandColors.CardCream else BrandColors.Crimson
+    val outerStroke = if (variant == EmblemVariant.LIGHT) Color.White else BrandColors.Crimson
     val innerStroke = if (variant == EmblemVariant.LIGHT) Color.White else BrandColors.CrimsonDark
     val accentFill = if (variant == EmblemVariant.LIGHT) Color.White else BrandColors.Crimson
 
@@ -177,39 +182,54 @@ fun AcademicEmblem(
 }
 
 @Composable
+fun InstituteLogoImage(
+    modifier: Modifier = Modifier,
+    contentDescription: String = "${InstituteConfig.INSTITUTE_NAME} Logo"
+) {
+    Image(
+        painter = painterResource(id = R.drawable.ic_institute_logo),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.aspectRatio(1000f / 542f)
+    )
+}
+
+@Composable
 fun InstituteWordmark(
     color: Color = BrandColors.InkPrimary,
     fontSize: TextUnit = 18.sp,
+    textAlign: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Start,
     modifier: Modifier = Modifier
 ) {
     val text = remember(color, fontSize) {
         buildAnnotatedString {
             withStyle(
                 SpanStyle(
-                    fontFamily = DynaPuffFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = MontserratFamily,
+                    fontWeight = FontWeight.ExtraBold,
                     fontSize = fontSize,
                     color = color
                 )
             ) {
-                append("thYnk.")
+                append("LIFE")
             }
             append(" ")
             withStyle(
                 SpanStyle(
-                    fontFamily = PlusJakartaSansFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = MontserratFamily,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = fontSize,
                     color = color
                 )
             ) {
-                append("Academy")
+                append("COACHING CENTRE")
             }
         }
     }
     Text(
         text = text,
-        maxLines = 1,
+        textAlign = textAlign,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
     )
@@ -229,8 +249,17 @@ fun <T> CreamDropdownSelector(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     lockedBadge: Boolean = false,
-    testTag: String = ""
+    showTrailingIcon: Boolean = enabled || lockedBadge,
+    testTag: String = "",
+    accentColor: Color = BrandColors.OutlineStrong
 ) {
+    val onDark = LocalOnDarkSurface.current
+    val labelColor = if (onDark) BrandColors.WarmIvory else accentColor
+    val boxBorderColor = when {
+        !enabled -> if (onDark) BrandColors.WarmIvory.copy(alpha = 0.25f) else BrandColors.OutlineSubtle
+        onDark -> BrandColors.WarmIvory.copy(alpha = 0.40f)
+        else -> accentColor
+    }
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label ?: ""
 
@@ -239,8 +268,11 @@ fun <T> CreamDropdownSelector(
             Text(
                 text = label,
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = BrandColors.InkPrimary
+                color = labelColor,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -250,12 +282,12 @@ fun <T> CreamDropdownSelector(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                    .height(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (enabled) BrandColors.InputCream else BrandColors.InputCream.copy(alpha = 0.75f))
+                    .background(if (enabled) BrandColors.InputCream else BrandColors.InputCream.copy(alpha = 0.84f))
                     .border(
-                        width = 1.dp,
-                        color = BrandColors.OutlineStrong,
+                        width = 0.75.dp,
+                        color = boxBorderColor,
                         shape = RoundedCornerShape(12.dp)
                     )
                     .then(
@@ -266,24 +298,27 @@ fun <T> CreamDropdownSelector(
                         }
                     )
                     .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = selectedLabel,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
                     fontWeight = if (enabled) FontWeight.Medium else FontWeight.SemiBold,
-                    color = BrandColors.InkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = accentColor,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = if (lockedBadge) Icons.Filled.Lock else Icons.Filled.ExpandMore,
-                    contentDescription = if (lockedBadge) "Locked" else "Open $label options",
-                    tint = BrandColors.InkMuted,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (showTrailingIcon) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = if (lockedBadge) Icons.Filled.Lock else Icons.Filled.ExpandMore,
+                        contentDescription = if (lockedBadge) "Locked" else "Open $label options",
+                        tint = BrandColors.InkMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             if (enabled) {
@@ -300,7 +335,7 @@ fun <T> CreamDropdownSelector(
                                     text = opt.label,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) BrandColors.CrimsonDark else BrandColors.InkPrimary
+                                    color = if (isSelected) accentColor else BrandColors.InkPrimary
                                 )
                             },
                             onClick = {
@@ -324,14 +359,18 @@ fun DatePickerField(
     modifier: Modifier = Modifier,
     testTag: String = ""
 ) {
+    val onDark = LocalOnDarkSurface.current
     var openDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier) {
         Text(
             text = label,
             fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = BrandColors.InkPrimary
+            color = if (onDark) BrandColors.WarmIvory else BrandColors.InkPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(
@@ -339,17 +378,21 @@ fun DatePickerField(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
+                .height(56.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(BrandColors.InputCream)
-                .border(1.dp, BrandColors.OutlineStrong, RoundedCornerShape(12.dp))
+                .border(
+                    width = 0.75.dp,
+                    color = if (onDark) BrandColors.WarmIvory.copy(alpha = 0.40f) else BrandColors.OutlineStrong,
+                    shape = RoundedCornerShape(12.dp)
+                )
                 .clickable { openDialog = true }
                 .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Text(
                 text = dateString,
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = MontserratFamily,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = BrandColors.InkPrimary
@@ -375,8 +418,25 @@ fun DatePickerField(
             }
         }
         val state = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        val pickerColors = DatePickerDefaults.colors(
+            containerColor = BrandColors.CardCream,
+            titleContentColor = BrandColors.InkPrimary,
+            headlineContentColor = BrandColors.InkPrimary,
+            weekdayContentColor = BrandColors.InkSecondary,
+            subheadContentColor = BrandColors.InkSecondary,
+            yearContentColor = BrandColors.InkPrimary,
+            currentYearContentColor = BrandColors.CrimsonDark,
+            selectedYearContentColor = Color.White,
+            selectedYearContainerColor = BrandColors.Crimson,
+            dayContentColor = BrandColors.InkPrimary,
+            selectedDayContentColor = Color.White,
+            selectedDayContainerColor = BrandColors.Crimson,
+            todayContentColor = BrandColors.CrimsonDark,
+            todayDateBorderColor = BrandColors.Crimson
+        )
         DatePickerDialog(
             onDismissRequest = { openDialog = false },
+            colors = pickerColors,
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -398,7 +458,7 @@ fun DatePickerField(
                 }
             }
         ) {
-            DatePicker(state = state)
+            DatePicker(state = state, colors = pickerColors)
         }
     }
 }
@@ -412,37 +472,47 @@ fun ExportBarButtons(
     onExportWord: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val enabledContainer = BrandColors.DeepNavy
+    val disabledContainer = BrandColors.InputCream
+    val borderColor = if (enabled) BrandColors.OceanTeal.copy(alpha = 0.22f) else BrandColors.OutlineSubtle.copy(alpha = 0.35f)
+    val buttonColors = ButtonDefaults.outlinedButtonColors(
+        containerColor = enabledContainer,
+        contentColor = BrandColors.PureWhite,
+        disabledContainerColor = disabledContainer,
+        disabledContentColor = BrandColors.InkMuted
+    )
+
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.fillMaxWidth()
     ) {
         OutlinedButton(
             onClick = onExportPdf,
             enabled = enabled,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = if (compact) BrandColors.InputCream else BrandColors.CardCream,
-                contentColor = BrandColors.InkPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            border = BorderStroke(0.75.dp, borderColor),
+            colors = buttonColors,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             modifier = Modifier
-                .defaultMinSize(minHeight = 42.dp)
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag("export_pdf_button")
         ) {
             Icon(
                 imageVector = Icons.Filled.PictureAsPdf,
-                contentDescription = "PDF",
-                tint = BrandColors.CrimsonDark,
-                modifier = Modifier.size(16.dp)
+                contentDescription = "Export PDF",
+                tint = if (enabled) BrandColors.AquaIce else BrandColors.InkMuted,
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = if (compact) "PDF" else "Export PDF",
-                fontSize = 12.sp,
+                text = "Export PDF",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -450,28 +520,28 @@ fun ExportBarButtons(
             onClick = onExportExcel,
             enabled = enabled,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = if (compact) BrandColors.InputCream else BrandColors.CardCream,
-                contentColor = BrandColors.InkPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            border = BorderStroke(0.75.dp, borderColor),
+            colors = buttonColors,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             modifier = Modifier
-                .defaultMinSize(minHeight = 42.dp)
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag("export_excel_button")
         ) {
             Icon(
                 imageVector = Icons.Filled.TableChart,
-                contentDescription = "Excel",
-                tint = BrandColors.EmeraldDark,
-                modifier = Modifier.size(16.dp)
+                contentDescription = "Export Excel",
+                tint = if (enabled) BrandColors.OnNavySuccess else BrandColors.InkMuted,
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = if (compact) "Excel" else "Export Excel",
-                fontSize = 12.sp,
+                text = "Export Excel",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -479,28 +549,28 @@ fun ExportBarButtons(
             onClick = onExportWord,
             enabled = enabled,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = if (compact) BrandColors.InputCream else BrandColors.CardCream,
-                contentColor = BrandColors.InkPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            border = BorderStroke(0.75.dp, borderColor),
+            colors = buttonColors,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             modifier = Modifier
-                .defaultMinSize(minHeight = 42.dp)
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag("export_word_button")
         ) {
             Icon(
                 imageVector = Icons.Filled.Description,
-                contentDescription = "Word",
-                tint = BrandColors.Crimson,
-                modifier = Modifier.size(16.dp)
+                contentDescription = "Export Word",
+                tint = if (enabled) BrandColors.AquaIce else BrandColors.InkMuted,
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = if (compact) "Word" else "Export Word",
-                fontSize = 12.sp,
+                text = "Export Word",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -518,7 +588,7 @@ fun OfflineIndicatorBanner(
     ) {
         Surface(
             color = BrandColors.AmberWarning,
-            contentColor = Color.White,
+            contentColor = BrandColors.AmberOnFill,
             shape = RoundedCornerShape(12.dp),
             shadowElevation = 4.dp
         ) {

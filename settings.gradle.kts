@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "thYnk. Academy"
+rootProject.name = "LIFE"
 include(":app")

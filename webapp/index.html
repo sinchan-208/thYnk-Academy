@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#003960" />
+  <meta name="description" content="Official Parent Portal for LIFE COACHING CENTRE. View real-time test scores, report cards, attendance, study notes, and notifications synced with the mobile app." />
+
+  <!-- iOS Safari PWA / Add to Home Screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LCC Parent" />
+  <link rel="apple-touch-icon" href="./assets/app-icon.png" />
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <!-- Montserrat Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <title>LIFE COACHING CENTRE — Parent Portal</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-root" class="app-root">
+    <!-- ========== 1. SPLASH SCREEN ========== -->
+    <section id="view-splash" class="entry-screen" aria-label="Loading Parent Portal">
+      <div class="matte-card entry-card">
+        <div class="brand-mark" style="margin-bottom: 0;">
+          <div class="brand-logo-wrap">
+            <img src="./assets/logo.png" alt="LIFE COACHING CENTRE Logo" />
+          </div>
+          <h1 class="brand-title">LIFE COACHING CENTRE</h1>
+          <p class="brand-subtitle">Academic Coaching &amp; Analytics Portal</p>
+        </div>
+        <div class="splash-progress" role="progressbar" aria-label="Initializing portal"></div>
+      </div>
+    </section>
+
+    <!-- ========== 2. GOOGLE SIGN-IN SCREEN ========== -->
+    <section id="view-auth" class="entry-screen hidden" aria-label="Google Sign-In">
+      <div class="matte-card entry-card">
+        <div class="brand-mark">
+          <div class="brand-logo-wrap">
+            <img src="./assets/logo.png" alt="LIFE COACHING CENTRE Logo" />
+          </div>
+          <h1 class="brand-title">LIFE COACHING CENTRE</h1>
+          <p class="brand-subtitle">Parent Portal · iOS &amp; Web Access</p>
+        </div>
+
+        <div id="auth-error" class="alert-banner alert-error hidden" role="alert"></div>
+
+        <button id="btn-google-signin" type="button" class="btn google-btn">
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.223 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/>
+            <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/>
+            <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/>
+            <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="ios-tip-box">
+          <strong>Using iPhone or iPad?</strong> Tap the Safari <strong>Share</strong> icon and choose <strong>Add to Home Screen</strong> to install the Parent Portal just like a native app.
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 3. PARENT CREDENTIAL LOGIN SCREEN ========== -->
+    <section id="view-login" class="entry-screen hidden" aria-label="Parent Verification">
+      <div class="matte-card entry-card">
+        <div class="brand-mark" style="margin-bottom: 16px;">
+          <div class="brand-logo-wrap" style="width: 68px; height: 68px;">
+            <img src="./assets/logo.png" alt="LIFE COACHING CENTRE Logo" />
+          </div>
+          <h1 class="brand-title" style="font-size: 18px;">Parent Portal Login</h1>
+          <p class="brand-subtitle">Verify your child’s batch, first name &amp; password</p>
+        </div>
+
+        <div class="account-chip">
+          <span id="login-google-email" class="account-chip-email">Signed in</span>
+          <button id="btn-switch-google" type="button" class="account-chip-btn">Switch Account</button>
+        </div>
+
+        <div id="login-error" class="alert-banner alert-error hidden" role="alert" style="margin-bottom: 12px;"></div>
+
+        <form id="parent-login-form" class="entry-form" novalidate>
+          <div class="field-group">
+            <label for="login-batch" class="field-label">Select Batch</label>
+            <select id="login-batch" class="select-cream" required></select>
+          </div>
+
+          <div class="field-group">
+            <label for="login-firstname" class="field-label">Student First Name</label>
+            <input
+              id="login-firstname"
+              type="text"
+              class="input-cream"
+              placeholder="e.g. Aarav"
+              autocomplete="given-name"
+              required
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="login-password" class="field-label">Parent Password</label>
+            <div class="password-wrap">
+              <input
+                id="login-password"
+                type="password"
+                class="input-cream"
+                placeholder="THYNK12345"
+                autocomplete="current-password"
+                required
+              />
+              <button
+                id="btn-toggle-password"
+                type="button"
+                class="password-toggle"
+                aria-label="Show password"
+              >
+                <svg id="icon-eye-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg id="icon-eye-closed" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                  <line x1="1" y1="1" x2="23" y2="23"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <button id="btn-parent-submit" type="submit" class="btn btn-cream btn-full" style="margin-top: 6px;">
+            Verify &amp; Open Portal
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ========== 4. LOGGED-IN APP SHELL ========== -->
+    <div id="view-app" class="app-shell hidden">
+      <!-- Single-Layer Matte Top Bar -->
+      <header class="topbar matte-bar">
+        <div class="topbar-inner">
+          <div class="topbar-brand">
+            <img src="./assets/logo.png" alt="LCC Logo" class="topbar-logo" />
+            <span class="portal-pill">
+              <span id="sync-dot" class="sync-dot" title="Live sync status"></span>
+              <span>Parent Portal</span>
+            </span>
+          </div>
+
+          <div class="topbar-actions">
+            <button id="btn-notifications" type="button" class="icon-btn" aria-label="Open notifications">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span id="notif-badge" class="badge-dot hidden">0</span>
+            </button>
+
+            <button id="btn-logout" type="button" class="icon-btn" aria-label="Sign out">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="shell-body">
+        <!-- Responsive Side Navigation Rail (>= 840px) -->
+        <aside class="side-rail matte-bar" aria-label="Primary navigation">
+          <nav class="rail-list">
+            <button type="button" class="rail-item active" data-tab="dashboard">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="9" rx="1.5"/>
+                <rect x="14" y="3" width="7" height="5" rx="1.5"/>
+                <rect x="14" y="12" width="7" height="9" rx="1.5"/>
+                <rect x="3" y="16" width="7" height="5" rx="1.5"/>
+              </svg>
+              <span>Dashboard</span>
+            </button>
+
+            <button type="button" class="rail-item" data-tab="notes">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              </svg>
+              <span>Notes</span>
+            </button>
+          </nav>
+
+          <div class="rail-footer">
+            <div style="font-weight: 700; color: #EFE7D1; margin-bottom: 4px;">LIFE COACHING CENTRE</div>
+            <div>Real-time cloud sync active with the Android app.</div>
+          </div>
+        </aside>
+
+        <!-- Main Scroll Content -->
+        <main class="main-content">
+          <div id="offline-banner" class="alert-banner alert-warn hidden" role="status">
+            <span>You are currently offline. Showing last synced records until connection returns.</span>
+          </div>
+
+          <div id="sync-error-banner" class="alert-banner alert-error hidden" role="alert"></div>
+
+          <!-- TAB 1: DASHBOARD -->
+          <div id="tab-dashboard" style="display: flex; flex-direction: column; gap: 14px;">
+            <div id="dashboard-content"></div>
+          </div>
+
+          <!-- TAB 2: NOTES -->
+          <div id="tab-notes" class="hidden" style="display: flex; flex-direction: column; gap: 14px;">
+            <div id="notes-content"></div>
+          </div>
+        </main>
+      </div>
+
+      <!-- Single-Layer Matte Bottom Navigation Bar (Mobile < 840px) -->
+      <nav class="bottom-nav matte-bar" aria-label="Bottom navigation">
+        <div class="bottom-nav-inner">
+          <button type="button" class="nav-tab active" data-tab="dashboard">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"/>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"/>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"/>
+            </svg>
+            <span>Dashboard</span>
+          </button>
+
+          <button type="button" class="nav-tab" data-tab="notes">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <span>Notes</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+
+    <!-- ========== 100% OPAQUE ULTRA-MATTE MODALS ========== -->
+
+    <!-- Disambiguation Modal -->
+    <div id="modal-disambiguate" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="disambig-title">
+      <div class="modal-surface modal-surface-sm">
+        <div class="modal-header">
+          <h2 id="disambig-title" class="modal-title">Select Your Child’s Profile</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-disambiguate" aria-label="Close">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p style="margin: 0; font-size: 13px; color: var(--ink-secondary); line-height: 1.5;">
+            More than one student in this batch shares the same first name and password. Please choose your child below:
+          </p>
+          <div id="disambig-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Notifications Modal -->
+    <div id="modal-notifications" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="notif-title">
+      <div class="modal-surface modal-surface-sm">
+        <div class="modal-header">
+          <h2 id="notif-title" class="modal-title">Notifications</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-notifications" aria-label="Close">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="notif-modal-body" class="modal-body"></div>
+        <div class="modal-footer">
+          <button id="btn-clear-notifs" type="button" class="btn btn-outline-dark btn-sm">Clear All</button>
+          <button type="button" class="btn btn-primary btn-sm" data-close-modal="modal-notifications">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Student Report Card Modal -->
+    <div id="modal-report-card" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rc-modal-title">
+      <div class="modal-surface">
+        <div class="modal-header">
+          <h2 id="rc-modal-title" class="modal-title">Official Student Report Card</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-report-card" aria-label="Close">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="rc-modal-body" class="modal-body"></div>
+        <div class="modal-footer">
+          <button id="btn-rc-print" type="button" class="btn btn-primary btn-sm">Download / Print PDF</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-close-modal="modal-report-card">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Protected Study Notes Viewer Modal -->
+    <div id="modal-note-viewer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="note-viewer-title">
+      <div class="modal-surface">
+        <div class="modal-header">
+          <h2 id="note-viewer-title" class="modal-title">Study Material</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-note-viewer" aria-label="Close">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="note-viewer-body" class="modal-body"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary btn-sm" data-close-modal="modal-note-viewer">Close Preview</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Print-Only Container for Clean PDF Export on iOS / Android / Desktop -->
+  <div id="print-report-card"></div>
+
+  <script type="module" src="./app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

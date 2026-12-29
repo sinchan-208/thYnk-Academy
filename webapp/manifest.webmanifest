@@ -1,0 +1,26 @@
+{
+  "name": "LIFE COACHING CENTRE — Parent Portal",
+  "short_name": "LCC Parent",
+  "description": "Official Parent Portal for LIFE COACHING CENTRE. View real-time test scores, report cards, attendance, study notes, and notifications synced with the mobile app.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#EFE7D1",
+  "theme_color": "#003960",
+  "categories": ["education"],
+  "icons": [
+    {
+      "src": "./assets/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

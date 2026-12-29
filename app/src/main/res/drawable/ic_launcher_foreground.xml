@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_academy_emblem_1796841141707"
+        android:drawable="@drawable/ic_institute_logo_icon"
         android:gravity="center" />
 </layer-list>

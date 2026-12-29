@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,13 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,15 +68,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.config.InstituteConfig
 import com.example.domain.AcademicCalculations
-import com.example.export.ReportExporter
 import com.example.model.AcademicDataState
 import com.example.model.AuthSession
 import com.example.model.MaterialFileType
 import com.example.model.StudyMaterial
 import com.example.ui.components.CreamDropdownSelector
+import com.example.ui.components.SecureNotesViewerDialog
 import com.example.ui.components.SelectOption
 import com.example.ui.theme.BrandColors
 import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,10 +104,11 @@ fun NotesScreen(
         }
     }
 
+    val scope = rememberCoroutineScope()
     var classFilter by remember { mutableStateOf("ALL") }
     var subjectFilter by remember { mutableStateOf("ALL") }
     var weekFilter by remember { mutableStateOf("ALL") }
-    var searchQuery by remember { mutableStateOf("") }
+    var monthFilter by remember { mutableStateOf(InstituteConfig.ALL_MONTHS_KEY) }
 
     var previewMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var uploadModalOpen by remember { mutableStateOf(false) }
@@ -116,27 +118,105 @@ fun NotesScreen(
     var targetClassName by remember { mutableStateOf(InstituteConfig.CLASS_NAMES.first()) }
     var subject by remember { mutableStateOf(InstituteConfig.DEFAULT_SUBJECTS.first()) }
     var week by remember { mutableIntStateOf(1) }
+    var uploadMonthKey by remember { mutableStateOf(InstituteConfig.AVAILABLE_MONTHS.last().key) }
     var fileType by remember { mutableStateOf(MaterialFileType.PDF) }
     var summary by remember { mutableStateOf("") }
-    var contentBody by remember { mutableStateOf("") }
-    var externalLink by remember { mutableStateOf("") }
     var attachmentName by remember { mutableStateOf("") }
     var attachmentUri by remember { mutableStateOf("") }
+    var attachmentSizeLabel by remember { mutableStateOf("") }
+    var attachmentBase64 by remember { mutableStateOf("") }
+    var isCopyingAttachment by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf("") }
+
+    val maxAttachmentBytes = 100L * 1024L * 1024L // 100 MB
+    val inlineSyncLimitBytes = 550L * 1024L // Firestore safe inline PDF limit (~550 KB)
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            attachmentUri = uri.toString()
-            var resolvedName = uri.lastPathSegment ?: "attachment"
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && cursor.moveToFirst()) {
-                    resolvedName = cursor.getString(idx)
+            formError = ""
+            isCopyingAttachment = true
+            var resolvedName = uri.lastPathSegment?.substringAfterLast('/') ?: "chapter_notes.pdf"
+            var reportedSize = -1L
+            runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (cursor.moveToFirst()) {
+                        if (nameIdx >= 0) {
+                            cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { resolvedName = it }
+                        }
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            reportedSize = cursor.getLong(sizeIdx)
+                        }
+                    }
                 }
             }
-            attachmentName = resolvedName
+            if (reportedSize > maxAttachmentBytes) {
+                attachmentName = ""
+                attachmentUri = ""
+                attachmentSizeLabel = ""
+                attachmentBase64 = ""
+                isCopyingAttachment = false
+                formError = "Attached file exceeds the 100 MB limit. Please select a file up to 100 MB."
+                onExportFeedback("Attachment too large (>100 MB)")
+                return@rememberLauncherForActivityResult
+            }
+            scope.launch {
+                val copyRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = java.io.File(context.filesDir, "study_materials").apply { mkdirs() }
+                        val safeName = resolvedName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val dest = java.io.File(dir, "${System.currentTimeMillis()}_$safeName")
+                        var total = 0L
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            java.io.FileOutputStream(dest).use { output ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = input.read(buf)
+                                    if (read == -1) break
+                                    total += read
+                                    if (total > maxAttachmentBytes) {
+                                        dest.delete()
+                                        throw IllegalArgumentException("File exceeds 100 MB limit.")
+                                    }
+                                    output.write(buf, 0, read)
+                                }
+                            }
+                        } ?: throw IllegalStateException("Could not open selected file.")
+
+                        val b64 = if (total in 1..inlineSyncLimitBytes && resolvedName.endsWith(".pdf", ignoreCase = true)) {
+                            Base64.encodeToString(dest.readBytes(), Base64.NO_WRAP)
+                        } else {
+                            ""
+                        }
+                        Triple(dest.absolutePath, total, b64)
+                    }
+                }
+                isCopyingAttachment = false
+                copyRes.fold(
+                    onSuccess = { (path, sizeBytes, b64) ->
+                        attachmentUri = path
+                        attachmentName = resolvedName
+                        attachmentBase64 = b64
+                        val mb = sizeBytes / (1024.0 * 1024.0)
+                        attachmentSizeLabel = if (mb >= 1.0) {
+                            String.format(Locale.US, "%.2f MB", mb)
+                        } else {
+                            String.format(Locale.US, "%.1f KB", (sizeBytes / 1024.0).coerceAtLeast(0.1))
+                        }
+                    },
+                    onFailure = { err ->
+                        attachmentName = ""
+                        attachmentUri = ""
+                        attachmentSizeLabel = ""
+                        attachmentBase64 = ""
+                        formError = err.localizedMessage ?: "Failed to attach file. Please try again."
+                        onExportFeedback("Attachment failed")
+                    }
+                )
+            }
         }
     }
 
@@ -148,17 +228,13 @@ fun NotesScreen(
         }
     }
 
-    val filteredMaterials = remember(accessibleMaterials, isPublisher, classFilter, subjectFilter, weekFilter, searchQuery) {
-        val q = searchQuery.trim().lowercase(Locale.ROOT)
+    val filteredMaterials = remember(accessibleMaterials, isPublisher, classFilter, subjectFilter, weekFilter, monthFilter) {
         accessibleMaterials
             .filter { m ->
                 (!isPublisher || classFilter == "ALL" || m.className == classFilter) &&
                     (subjectFilter == "ALL" || m.subject == subjectFilter) &&
                     (weekFilter == "ALL" || m.week.toString() == weekFilter) &&
-                    (q.isEmpty() ||
-                        m.title.lowercase(Locale.ROOT).contains(q) ||
-                        m.summary.lowercase(Locale.ROOT).contains(q) ||
-                        m.subject.lowercase(Locale.ROOT).contains(q))
+                    (monthFilter == InstituteConfig.ALL_MONTHS_KEY || m.resolvedMonthKey == monthFilter)
             }
             .sortedByDescending { it.uploadDate }
     }
@@ -178,47 +254,57 @@ fun NotesScreen(
         ) {
             // Header
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column {
-                        Text(
-                            text = "Notes & Worksheets Library",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = BrandColors.InkPrimary
-                        )
-                        Text(
-                            text = if (isPublisher) {
-                                "Read-only weekly study materials, formula sheets, and practice worksheets across all classes"
-                            } else {
-                                "Read-only weekly notes and worksheets scoped exclusively to $studentClassName"
-                            },
-                            fontSize = 13.5.sp,
-                            color = BrandColors.InkSecondary
-                        )
-                    }
+                com.example.ui.components.ObsidianChromeDarkCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 6.dp,
+                    borderWidth = 0.75.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Notes & Worksheets Library",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = BrandColors.PureWhite
+                            )
+                            Text(
+                                text = if (isPublisher) {
+                                    "Weekly study materials, formula sheets, and practice worksheets across all classes"
+                                } else {
+                                    "Screen-capture protected weekly PDF notes & worksheets for $studentClassName (view-only, no downloads)"
+                                },
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = BrandColors.AquaIce
+                            )
+                        }
 
-                    if (!isPublisher && studentClassName != null) {
-                        Surface(
-                            color = BrandColors.CardCream,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, BrandColors.Crimson.copy(alpha = 0.35f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        if (!isPublisher && studentClassName != null) {
+                            Surface(
+                                color = BrandColors.DeepNavyElevated,
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = BrandColors.CrimsonDark,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "$studentClassName Only",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandColors.CrimsonDark
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = BrandColors.AquaIce,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "$studentClassName Only",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandColors.AquaIce
+                                    )
+                                }
                             }
                         }
                     }
@@ -227,10 +313,10 @@ fun NotesScreen(
 
             // Filters
             item {
-                Surface(
-                    color = BrandColors.CardCream,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                com.example.ui.components.ObsidianChromeMatteCard(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp,
+                    borderWidth = 0.75.dp
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -277,38 +363,18 @@ fun NotesScreen(
                                 options = listOf(SelectOption("ALL", "All Weeks")) +
                                     InstituteConfig.WEEKS.map { SelectOption(it.toString(), "Week $it") },
                                 onSelect = { weekFilter = it },
-                                modifier = Modifier.weight(0.45f),
+                                modifier = Modifier.weight(1f),
                                 testTag = "notes_week_filter"
                             )
-                            Column(modifier = Modifier.weight(0.55f)) {
-                                Text(
-                                    text = "Keyword Search",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = BrandColors.InkPrimary
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    placeholder = { Text("Topic or title...", fontSize = 13.sp, color = BrandColors.InkMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Search, contentDescription = null, tint = BrandColors.InkMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = BrandColors.InputCream,
-                                        unfocusedContainerColor = BrandColors.InputCream,
-                                        focusedBorderColor = BrandColors.Crimson,
-                                        unfocusedBorderColor = BrandColors.OutlineStrong
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("notes_search_input")
-                                )
-                            }
+                            CreamDropdownSelector(
+                                label = "Month",
+                                selectedValue = monthFilter,
+                                options = listOf(SelectOption(InstituteConfig.ALL_MONTHS_KEY, "All Months")) +
+                                    InstituteConfig.AVAILABLE_MONTHS.map { SelectOption(it.key, it.label) },
+                                onSelect = { monthFilter = it },
+                                modifier = Modifier.weight(1f),
+                                testTag = "notes_month_filter"
+                            )
                         }
                     }
                 }
@@ -316,10 +382,10 @@ fun NotesScreen(
 
             if (filteredMaterials.isEmpty()) {
                 item {
-                    Surface(
-                        color = BrandColors.CardCream,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                    com.example.ui.components.ObsidianChromeMatteCard(
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 4.dp,
+                        borderWidth = 0.75.dp
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -330,31 +396,47 @@ fun NotesScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
-                                tint = BrandColors.InkMuted,
+                                tint = BrandColors.WarmIvory,
                                 modifier = Modifier.size(34.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = "No study materials match these filters",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = BrandColors.InkPrimary,
+                                color = BrandColors.PureWhite,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Try clearing the keyword search or selecting All Weeks.",
+                                text = "Try selecting All Months or All Weeks to view more chapters.",
                                 fontSize = 13.sp,
-                                color = BrandColors.InkSecondary,
+                                color = BrandColors.OnNavyMuted,
                                 textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
             } else {
-                items(filteredMaterials, key = { it.id }) { item ->
-                    Surface(
-                        color = BrandColors.CardCream,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
+                items(
+                    items = filteredMaterials,
+                    key = { it.id },
+                    contentType = { "study_material_card" }
+                ) { item ->
+                    val monthTag = InstituteConfig.AVAILABLE_MONTHS
+                        .firstOrNull { it.key == item.resolvedMonthKey }
+                        ?.shortCode
+                        ?: item.resolvedMonthKey
+                    com.example.ui.components.ObsidianChromeMatteCard(
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 4.dp,
+                        borderWidth = 0.75.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                if (isPublisher || studentClassName == null || item.className == studentClassName) {
+                                    previewMaterial = item
+                                }
+                            }
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -367,36 +449,36 @@ fun NotesScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "${item.subject} · Week ${item.week}",
+                                    text = "${item.subject} · Week ${item.week} · $monthTag",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandColors.CrimsonDark
+                                    color = BrandColors.OnNavyHighlight
                                 )
                                 Text(
                                     text = item.fileType.label,
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = BrandColors.InkPrimary
+                                    color = BrandColors.WarmIvory
                                 )
                             }
 
                             Text(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = BrandColors.InkPrimary
+                                color = BrandColors.PureWhite
                             )
 
                             Text(
                                 text = item.summary,
                                 fontSize = 13.5.sp,
                                 lineHeight = 19.sp,
-                                color = BrandColors.InkSecondary,
+                                color = BrandColors.OnNavyMuted,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
 
-                            HorizontalDivider(color = BrandColors.OutlineSubtle)
+                            HorizontalDivider(color = BrandColors.WarmIvory.copy(alpha = 0.22f))
 
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -407,9 +489,8 @@ fun NotesScreen(
                                     text = "${item.className} · ${item.uploadDate}",
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 11.5.sp,
-                                    color = BrandColors.InkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 16.sp,
+                                    color = BrandColors.OnNavyMuted,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -421,17 +502,17 @@ fun NotesScreen(
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = BrandColors.Crimson,
-                                        contentColor = Color.White
+                                        containerColor = BrandColors.WarmIvory,
+                                        contentColor = BrandColors.OxfordNavy
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 40.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("read_material_${item.id}")
                                 ) {
-                                    Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Read", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Open PDF", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -463,173 +544,12 @@ fun NotesScreen(
         }
     }
 
-    // In-App Reader Modal
+    // Screenshot-Proof, Zero-Download In-App PDF Reader Modal
     previewMaterial?.let { mat ->
-        Dialog(
-            onDismissRequest = { previewMaterial = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                color = BrandColors.CardCream,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, BrandColors.OutlineStrong),
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .padding(vertical = 24.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${mat.className} · ${mat.subject} · Week ${mat.week} · ${mat.fileType.label}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandColors.CrimsonDark
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = mat.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = BrandColors.InkPrimary
-                            )
-                            Text(
-                                text = "Published ${mat.uploadDate} by ${mat.uploadedBy}",
-                                fontSize = 12.sp,
-                                color = BrandColors.InkSecondary
-                            )
-                        }
-                        IconButton(onClick = { previewMaterial = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close material reader", tint = BrandColors.InkSecondary)
-                        }
-                    }
-                    HorizontalDivider(color = BrandColors.OutlineSubtle)
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp)
-                    ) {
-                        Surface(
-                            color = BrandColors.InputCream,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text("Overview", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandColors.InkPrimary)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(mat.summary, fontSize = 13.5.sp, color = BrandColors.InkSecondary)
-                            }
-                        }
-
-                        Surface(
-                            color = BrandColors.InputCream.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, BrandColors.OutlineSubtle)
-                        ) {
-                            Text(
-                                text = mat.contentBody,
-                                fontSize = 13.5.sp,
-                                lineHeight = 20.sp,
-                                color = BrandColors.InkPrimary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp)
-                            )
-                        }
-
-                        if (!mat.attachmentName.isNullOrBlank()) {
-                            Surface(
-                                color = BrandColors.Crimson.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, BrandColors.Crimson.copy(alpha = 0.30f))
-                            ) {
-                                Text(
-                                    text = "Attachment: ${mat.attachmentName}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = BrandColors.CrimsonDark,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp)
-                                )
-                            }
-                        }
-
-                        if (!mat.externalLink.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .clickable {
-                                        try {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(mat.externalLink))
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {
-                                            onExportFeedback("Unable to open link")
-                                        }
-                                    }
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    tint = BrandColors.CrimsonDark,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Open Linked Resource",
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandColors.CrimsonDark
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = BrandColors.OutlineSubtle)
-                    Row(
-                        horizontalArrangement = Arrangement.End,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(BrandColors.InputCream)
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { previewMaterial = null },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = BrandColors.CardCream)
-                        ) {
-                            Text("Close", color = BrandColors.InkPrimary, fontWeight = FontWeight.SemiBold)
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Button(
-                            onClick = {
-                                val file = ReportExporter.downloadStudyMaterial(context, mat)
-                                onExportFeedback("Saved $file")
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BrandColors.Crimson,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("download_material_button")
-                        ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Download Material", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
+        SecureNotesViewerDialog(
+            material = mat,
+            onDismiss = { previewMaterial = null }
+        )
     }
 
     // Publisher Upload Modal
@@ -638,32 +558,38 @@ fun NotesScreen(
             onDismissRequest = { uploadModalOpen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Surface(
-                color = BrandColors.CardCream,
+            com.example.ui.components.ObsidianChromeOpaqueMatteCard(
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, BrandColors.OutlineStrong),
+                shadowElevation = 14.dp,
+                borderWidth = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .padding(vertical = 24.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .background(com.example.ui.theme.ObsidianChrome.darkChromeMatteGradient(alpha = 1.0f))
                     ) {
-                        Text(
-                            text = "Publish Study Material",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = BrandColors.InkPrimary
-                        )
-                        IconButton(onClick = { uploadModalOpen = false }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close upload modal", tint = BrandColors.InkSecondary)
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = "Publish Study Material",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = BrandColors.PureWhite
+                            )
+                            IconButton(onClick = { uploadModalOpen = false }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close upload modal", tint = BrandColors.PureWhite)
+                            }
                         }
                     }
-                    HorizontalDivider(color = BrandColors.OutlineSubtle)
+                    HorizontalDivider(color = BrandColors.OceanTeal.copy(alpha = 0.45f))
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -716,13 +642,21 @@ fun NotesScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             CreamDropdownSelector(
-                                label = "Material Type",
-                                selectedValue = fileType,
-                                options = MaterialFileType.entries.map { SelectOption(it, it.label) },
-                                onSelect = { fileType = it },
+                                label = "Month",
+                                selectedValue = uploadMonthKey,
+                                options = InstituteConfig.AVAILABLE_MONTHS.map { SelectOption(it.key, it.label) },
+                                onSelect = { uploadMonthKey = it },
                                 modifier = Modifier.weight(1f)
                             )
                         }
+
+                        CreamDropdownSelector(
+                            label = "Material Type",
+                            selectedValue = fileType,
+                            options = MaterialFileType.entries.map { SelectOption(it, it.label) },
+                            onSelect = { fileType = it },
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         OutlinedTextField(
                             value = summary,
@@ -740,61 +674,40 @@ fun NotesScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        OutlinedTextField(
-                            value = contentBody,
-                            onValueChange = { contentBody = it },
-                            label = { Text("Notes / Worksheet Content") },
-                            placeholder = { Text("Paste formulas, practice questions, or reading notes...") },
-                            minLines = 3,
-                            maxLines = 6,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = BrandColors.InputCream,
-                                unfocusedContainerColor = BrandColors.InputCream,
-                                focusedBorderColor = BrandColors.Crimson,
-                                unfocusedBorderColor = BrandColors.OutlineStrong
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("upload_body_input")
-                        )
-
-                        OutlinedTextField(
-                            value = externalLink,
-                            onValueChange = { externalLink = it },
-                            label = { Text("Optional Resource Link") },
-                            placeholder = { Text("https://...") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = BrandColors.InputCream,
-                                unfocusedContainerColor = BrandColors.InputCream,
-                                focusedBorderColor = BrandColors.Crimson,
-                                unfocusedBorderColor = BrandColors.OutlineStrong
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minHeight = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(BrandColors.InputCream)
                                 .border(1.dp, BrandColors.OutlineStrong, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    filePickerLauncher.launch(arrayOf("application/pdf", "text/plain", "image/*", "application/*"))
+                                .clickable(enabled = !isCopyingAttachment) {
+                                    filePickerLauncher.launch(
+                                        arrayOf(
+                                            "application/pdf",
+                                            "text/plain",
+                                            "application/msword",
+                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                            "image/*"
+                                        )
+                                    )
                                 }
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
                             Icon(Icons.Filled.UploadFile, contentDescription = null, tint = BrandColors.InkSecondary)
                             Text(
-                                text = attachmentName.ifBlank { "Attach File (Optional) — Choose PDF / Doc" },
+                                text = when {
+                                    isCopyingAttachment -> "Attaching file..."
+                                    attachmentName.isNotBlank() && attachmentSizeLabel.isNotBlank() -> "$attachmentName ($attachmentSizeLabel)"
+                                    attachmentName.isNotBlank() -> attachmentName
+                                    else -> "Attach PDF / Document (Up to 100 MB)"
+                                },
                                 fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 color = BrandColors.InkPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -804,7 +717,7 @@ fun NotesScreen(
                                 text = formError,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = BrandColors.CrimsonDark
+                                color = BrandColors.RedAbsentBg
                             )
                         }
                     }
@@ -819,19 +732,21 @@ fun NotesScreen(
                         OutlinedButton(
                             onClick = { uploadModalOpen = false },
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = BrandColors.InputCream)
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = BrandColors.InputCream),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text("Cancel", color = BrandColors.InkPrimary, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Button(
+                            enabled = !isCopyingAttachment,
                             onClick = {
                                 if (title.isBlank()) {
                                     formError = "Please enter a material title."
                                     return@Button
                                 }
-                                if (summary.isBlank() && contentBody.isBlank() && attachmentName.isBlank() && externalLink.isBlank()) {
-                                    formError = "Add notes content, a summary, a link, or attach a file."
+                                if (summary.isBlank() && attachmentName.isBlank()) {
+                                    formError = "Add a short summary or attach a file (up to 100 MB)."
                                     return@Button
                                 }
                                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -841,28 +756,27 @@ fun NotesScreen(
                                     className = targetClassName,
                                     subject = subject,
                                     week = week,
+                                    month = uploadMonthKey,
                                     fileType = fileType,
                                     uploadDate = today,
                                     summary = summary.trim().ifEmpty { "Uploaded study material for class reference." },
-                                    contentBody = contentBody.trim().ifEmpty {
-                                        if (attachmentName.isNotEmpty()) {
-                                            "Attached file: $attachmentName. Use the download button below to save a copy."
-                                        } else {
-                                            "Refer to the linked study resource below."
-                                        }
+                                    contentBody = if (attachmentName.isNotBlank()) {
+                                        "Attached document: $attachmentName${if (attachmentSizeLabel.isNotBlank()) " ($attachmentSizeLabel)" else ""}."
+                                    } else {
+                                        summary.trim()
                                     },
-                                    externalLink = externalLink.trim().ifEmpty { null },
                                     attachmentName = attachmentName.ifEmpty { null },
                                     attachmentUri = attachmentUri.ifEmpty { null },
-                                    uploadedBy = "Academic Publisher"
+                                    attachmentBase64 = attachmentBase64.ifEmpty { null },
+                                    uploadedBy = "Admin"
                                 )
                                 onAddMaterial(mat)
                                 title = ""
                                 summary = ""
-                                contentBody = ""
-                                externalLink = ""
                                 attachmentName = ""
                                 attachmentUri = ""
+                                attachmentSizeLabel = ""
+                                attachmentBase64 = ""
                                 formError = ""
                                 uploadModalOpen = false
                             },
@@ -871,7 +785,9 @@ fun NotesScreen(
                                 containerColor = BrandColors.Crimson,
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.testTag("publish_material_submit")
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("publish_material_submit")
                         ) {
                             Text("Publish Material", fontWeight = FontWeight.SemiBold)
                         }

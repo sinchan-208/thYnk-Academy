@@ -38,14 +38,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,99 +74,122 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.config.InstituteConfig
+import com.example.data.DisambiguationCandidate
 import com.example.domain.AcademicCalculations
 import com.example.model.Batch
 import com.example.model.Student
 import com.example.model.UserRole
-import com.example.ui.components.AcademicEmblem
 import com.example.ui.components.CreamDropdownSelector
-import com.example.ui.components.EmblemVariant
-import com.example.ui.components.InstituteWordmark
+import com.example.ui.components.InstituteLogoImage
+import com.example.ui.components.ObsidianChromeDarkCard
+import com.example.ui.components.ObsidianChromeMatteCard
 import com.example.ui.components.SelectOption
+import com.example.ui.components.obsidianChromeBackdrop
 import com.example.ui.theme.BrandColors
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.ObsidianChrome
+import com.example.viewmodel.ParentLoginOutcome
 
 @Composable
 fun LoginScreen(
     batches: List<Batch>,
     students: List<Student>,
-    onPublisherLogin: () -> Unit,
-    onStudentLogin: (Student) -> Unit
+    googleEmail: String,
+    isBusy: Boolean,
+    onTeacherLogin: (password: String, onResult: (String?) -> Unit) -> Unit,
+    onParentLogin: (
+        selectedBatchId: String,
+        firstName: String,
+        password: String,
+        chosenStudentDocId: String?,
+        onResult: (ParentLoginOutcome) -> Unit
+    ) -> Unit,
+    onSignOutGoogle: () -> Unit
 ) {
     var activeRoleTab by remember { mutableStateOf(UserRole.PUBLISHER) }
 
-    // Teacher state
-    var teacherPassword by remember { mutableStateOf("") }
-    var showTeacherPassword by remember { mutableStateOf(false) }
-    var teacherError by remember { mutableStateOf("") }
+    // Admin state
+    var adminPassword by remember { mutableStateOf("") }
+    var showAdminPassword by remember { mutableStateOf(false) }
+    var adminError by remember { mutableStateOf("") }
 
-    // Student state
-    var selectedBatchId by remember(batches) { mutableStateOf(batches.firstOrNull()?.id ?: "") }
-    val batchStudents = remember(students, selectedBatchId) {
-        students.filter { it.batchId == selectedBatchId }
-    }
-    var studentUserId by remember { mutableStateOf("") }
-    var studentPassword by remember { mutableStateOf("") }
-    var showStudentPassword by remember { mutableStateOf(false) }
-    var studentError by remember { mutableStateOf("") }
+    // Parent state (Batch + First Name + Password)
+    var selectedBatchId by remember { mutableStateOf("") }
+    var parentFirstName by remember { mutableStateOf("") }
+    var parentPassword by remember { mutableStateOf("") }
+    var showParentPassword by remember { mutableStateOf(false) }
+    var parentError by remember { mutableStateOf("") }
+    var disambiguationCandidates by remember { mutableStateOf<List<DisambiguationCandidate>?>(null) }
 
-    val demoStudent = remember(batchStudents) {
-        batchStudents.firstOrNull()
-    }
-
-    fun submitTeacher() {
-        val check = AcademicCalculations.validateTeacherPassword(teacherPassword)
+    fun submitAdmin() {
+        val check = AcademicCalculations.validateTeacherPassword(adminPassword)
         if (!check.valid) {
-            teacherError = check.error ?: "Password must be 10 characters with both letters and numbers."
+            adminError = check.error ?: "Password must be 10 characters with both letters and numbers."
             return
         }
-        if (teacherPassword.trim() != InstituteConfig.DEMO_TEACHER_PASSWORD) {
-            teacherError = "Incorrect password. Please check the password and try again."
+        if (adminPassword.trim() != InstituteConfig.TEACHER_ACCESS_PASSWORD) {
+            adminError = "Incorrect password. Please check the password and try again."
             return
         }
-        teacherError = ""
-        onPublisherLogin()
+        adminError = ""
+        onTeacherLogin(adminPassword.trim()) { err ->
+            if (!err.isNullOrBlank()) {
+                adminError = err
+            }
+        }
     }
 
-    fun submitStudent() {
-        studentError = ""
-        val trimmedUserId = studentUserId.trim()
-        if (trimmedUserId.isEmpty()) {
-            studentError = "Please enter your unique User ID."
-            return
-        }
-        val pwdCheck = AcademicCalculations.validateTenDigitPassword(studentPassword)
-        if (!pwdCheck.valid) {
-            studentError = pwdCheck.error ?: "Password must be exactly 10 digits."
-            return
-        }
-        val targetInBatch = students.firstOrNull {
-            it.batchId == selectedBatchId && it.id.equals(trimmedUserId, ignoreCase = true)
-        }
-        if (targetInBatch == null) {
-            val existsInOtherBatch = students.any { it.id.equals(trimmedUserId, ignoreCase = true) }
-            studentError = if (existsInOtherBatch) {
-                "User ID $trimmedUserId does not belong to the selected batch."
-            } else {
-                "Invalid User ID or password for the selected batch."
+    fun executeParentLogin(chosenStudentDocId: String? = null) {
+        val trimmedFirstName = parentFirstName.trim()
+        onParentLogin(
+            selectedBatchId,
+            trimmedFirstName,
+            parentPassword.trim(),
+            chosenStudentDocId
+        ) { outcome ->
+            when (outcome) {
+                is ParentLoginOutcome.Success -> {
+                    parentError = ""
+                    disambiguationCandidates = null
+                }
+                is ParentLoginOutcome.MultipleMatches -> {
+                    parentError = ""
+                    disambiguationCandidates = outcome.candidates
+                }
+                is ParentLoginOutcome.Error -> {
+                    disambiguationCandidates = null
+                    parentError = outcome.message
+                }
             }
+        }
+    }
+
+    fun submitParent() {
+        parentError = ""
+        if (selectedBatchId.isBlank()) {
+            parentError = "Please select your student's batch."
             return
         }
-        if (studentPassword.trim() != targetInBatch.password) {
-            studentError = "Incorrect 10-digit password for User ID ${targetInBatch.id}."
+        val trimmedFirstName = parentFirstName.trim()
+        if (trimmedFirstName.isEmpty()) {
+            parentError = "Please enter your student's first name (e.g. Aadya)."
             return
         }
-        onStudentLogin(targetInBatch)
+        val pwdCheck = AcademicCalculations.validateParentPassword(parentPassword)
+        if (!pwdCheck.valid) {
+            parentError = pwdCheck.error ?: "Password must be 5-20 letters or numbers."
+            return
+        }
+        executeParentLogin(chosenStudentDocId = null)
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(BrandColors.WarmParchment)
+            .obsidianChromeBackdrop()
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         val isWide = maxWidth >= 780.dp
@@ -192,51 +217,41 @@ fun LoginScreen(
                         activeRoleTab = activeRoleTab,
                         onSelectRole = { role ->
                             activeRoleTab = role
-                            teacherError = ""
-                            studentError = ""
+                            adminError = ""
+                            parentError = ""
                         },
-                        teacherPassword = teacherPassword,
-                        onTeacherPasswordChange = { next ->
-                            teacherPassword = next.filter { it.isLetterOrDigit() }.take(10)
-                            if (teacherError.isNotEmpty()) teacherError = ""
+                        googleEmail = googleEmail,
+                        isBusy = isBusy,
+                        adminPassword = adminPassword,
+                        onAdminPasswordChange = { next ->
+                            adminPassword = next.filter { it.isLetterOrDigit() }.take(10)
+                            if (adminError.isNotEmpty()) adminError = ""
                         },
-                        showTeacherPassword = showTeacherPassword,
-                        onToggleShowTeacherPassword = { showTeacherPassword = !showTeacherPassword },
-                        teacherError = teacherError,
-                        onFillDemoTeacherPassword = {
-                            teacherPassword = InstituteConfig.DEMO_TEACHER_PASSWORD
-                            teacherError = ""
-                        },
-                        onSubmitTeacher = ::submitTeacher,
+                        showAdminPassword = showAdminPassword,
+                        onToggleShowAdminPassword = { showAdminPassword = !showAdminPassword },
+                        adminError = adminError,
+                        onSubmitAdmin = ::submitAdmin,
                         batches = batches,
                         selectedBatchId = selectedBatchId,
                         onBatchChange = { nextBatch ->
                             selectedBatchId = nextBatch
-                            studentUserId = ""
-                            studentPassword = ""
-                            studentError = ""
+                            parentError = ""
                         },
-                        studentUserId = studentUserId,
-                        onStudentUserIdChange = { next ->
-                            studentUserId = next.filter { !it.isWhitespace() }.take(20)
-                            if (studentError.isNotEmpty()) studentError = ""
+                        parentFirstName = parentFirstName,
+                        onParentFirstNameChange = { next ->
+                            parentFirstName = next.filter { !it.isWhitespace() }.take(32)
+                            if (parentError.isNotEmpty()) parentError = ""
                         },
-                        studentPassword = studentPassword,
-                        onStudentPasswordChange = { next ->
-                            studentPassword = next.filter { it.isDigit() }.take(10)
-                            if (studentError.isNotEmpty()) studentError = ""
+                        parentPassword = parentPassword,
+                        onParentPasswordChange = { next ->
+                            parentPassword = next.filter { it.isLetterOrDigit() }.uppercase().take(20)
+                            if (parentError.isNotEmpty()) parentError = ""
                         },
-                        showStudentPassword = showStudentPassword,
-                        onToggleShowStudentPassword = { showStudentPassword = !showStudentPassword },
-                        demoStudentId = demoStudent?.id ?: "STU-101",
-                        demoStudentPassword = demoStudent?.password ?: "9845011201",
-                        onFillDemoStudentCredentials = {
-                            studentUserId = demoStudent?.id ?: "STU-101"
-                            studentPassword = demoStudent?.password ?: "9845011201"
-                            studentError = ""
-                        },
-                        studentError = studentError,
-                        onSubmitStudent = ::submitStudent,
+                        showParentPassword = showParentPassword,
+                        onToggleShowParentPassword = { showParentPassword = !showParentPassword },
+                        parentError = parentError,
+                        onSubmitParent = ::submitParent,
+                        onSignOutGoogle = onSignOutGoogle,
                         modifier = Modifier.weight(0.56f)
                     )
                 }
@@ -256,56 +271,107 @@ fun LoginScreen(
                         activeRoleTab = activeRoleTab,
                         onSelectRole = { role ->
                             activeRoleTab = role
-                            teacherError = ""
-                            studentError = ""
+                            adminError = ""
+                            parentError = ""
                         },
-                        teacherPassword = teacherPassword,
-                        onTeacherPasswordChange = { next ->
-                            teacherPassword = next.filter { it.isLetterOrDigit() }.take(10)
-                            if (teacherError.isNotEmpty()) teacherError = ""
+                        googleEmail = googleEmail,
+                        isBusy = isBusy,
+                        adminPassword = adminPassword,
+                        onAdminPasswordChange = { next ->
+                            adminPassword = next.filter { it.isLetterOrDigit() }.take(10)
+                            if (adminError.isNotEmpty()) adminError = ""
                         },
-                        showTeacherPassword = showTeacherPassword,
-                        onToggleShowTeacherPassword = { showTeacherPassword = !showTeacherPassword },
-                        teacherError = teacherError,
-                        onFillDemoTeacherPassword = {
-                            teacherPassword = InstituteConfig.DEMO_TEACHER_PASSWORD
-                            teacherError = ""
-                        },
-                        onSubmitTeacher = ::submitTeacher,
+                        showAdminPassword = showAdminPassword,
+                        onToggleShowAdminPassword = { showAdminPassword = !showAdminPassword },
+                        adminError = adminError,
+                        onSubmitAdmin = ::submitAdmin,
                         batches = batches,
                         selectedBatchId = selectedBatchId,
                         onBatchChange = { nextBatch ->
                             selectedBatchId = nextBatch
-                            studentUserId = ""
-                            studentPassword = ""
-                            studentError = ""
+                            parentError = ""
                         },
-                        studentUserId = studentUserId,
-                        onStudentUserIdChange = { next ->
-                            studentUserId = next.filter { !it.isWhitespace() }.take(20)
-                            if (studentError.isNotEmpty()) studentError = ""
+                        parentFirstName = parentFirstName,
+                        onParentFirstNameChange = { next ->
+                            parentFirstName = next.filter { !it.isWhitespace() }.take(32)
+                            if (parentError.isNotEmpty()) parentError = ""
                         },
-                        studentPassword = studentPassword,
-                        onStudentPasswordChange = { next ->
-                            studentPassword = next.filter { it.isDigit() }.take(10)
-                            if (studentError.isNotEmpty()) studentError = ""
+                        parentPassword = parentPassword,
+                        onParentPasswordChange = { next ->
+                            parentPassword = next.filter { it.isLetterOrDigit() }.uppercase().take(20)
+                            if (parentError.isNotEmpty()) parentError = ""
                         },
-                        showStudentPassword = showStudentPassword,
-                        onToggleShowStudentPassword = { showStudentPassword = !showStudentPassword },
-                        demoStudentId = demoStudent?.id ?: "STU-101",
-                        demoStudentPassword = demoStudent?.password ?: "9845011201",
-                        onFillDemoStudentCredentials = {
-                            studentUserId = demoStudent?.id ?: "STU-101"
-                            studentPassword = demoStudent?.password ?: "9845011201"
-                            studentError = ""
-                        },
-                        studentError = studentError,
-                        onSubmitStudent = ::submitStudent,
+                        showParentPassword = showParentPassword,
+                        onToggleShowParentPassword = { showParentPassword = !showParentPassword },
+                        parentError = parentError,
+                        onSubmitParent = ::submitParent,
+                        onSignOutGoogle = onSignOutGoogle,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
+    }
+
+    val candidates = disambiguationCandidates
+    if (!candidates.isNullOrEmpty()) {
+        AlertDialog(
+            onDismissRequest = { disambiguationCandidates = null },
+            containerColor = BrandColors.CardCream,
+            titleContentColor = BrandColors.RoyalNavy,
+            textContentColor = BrandColors.InkSecondary,
+            title = {
+                Text(
+                    text = "Select Student Profile",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Multiple students named \"$parentFirstName\" exist in this batch. Choose your child's full name:",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = BrandColors.InkSecondary
+                    )
+                    candidates.forEach { candidate ->
+                        Surface(
+                            color = BrandColors.InputCream,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, BrandColors.RoyalNavy.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    disambiguationCandidates = null
+                                    executeParentLogin(chosenStudentDocId = candidate.studentDocId)
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                Text(
+                                    text = candidate.displayName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandColors.RoyalNavy
+                                )
+                                Text(
+                                    text = "ID: ${candidate.studentDocId}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.5.sp,
+                                    color = BrandColors.InkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { disambiguationCandidates = null }) {
+                    Text("Cancel", color = BrandColors.RoyalNavy, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 
@@ -318,64 +384,50 @@ private fun IdentityHeroCard(
     val unifiedHeroFontSize = 13.sp
     val unifiedHeroLineHeight = 19.sp
 
-    Surface(
-        color = BrandColors.Crimson,
-        contentColor = Color.White,
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 6.dp,
+    ObsidianChromeDarkCard(
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 8.dp,
+        borderWidth = 0.75.dp,
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Surface(
+                color = BrandColors.PureWhite.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                InstituteLogoImage(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(BrandColors.CardCream.copy(alpha = 0.15f))
-                        .border(1.dp, BrandColors.CardCream.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                ) {
-                    AcademicEmblem(size = 30.dp, variant = EmblemVariant.LIGHT)
-                }
-                Column {
-                    InstituteWordmark(color = Color.White, fontSize = 22.sp)
-                    Text(
-                        text = InstituteConfig.INSTITUTE_SUBTITLE,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BrandColors.CardCream
-                    )
-                }
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
                 text = "UNIFIED ACADEMIC & ATTENDANCE WORKSPACE",
                 fontSize = unifiedHeroFontSize,
                 lineHeight = unifiedHeroLineHeight,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = BrandColors.AquaIce
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "AN APP BUILT TO :\n" +
+                text = "AN APP BUILT TO:\n" +
                     "Track Weekly Assessments across Mathematics, Physics, Chemistry, and Biology;\n" +
-                    "Verify Daily Attendance,\n" +
-                    "Read and Download Class-Wise Worksheets\n" +
-                    "Receive Notifications Regarding Next Week's Test Details, Updates about Availability of Next Chapter's notes and worksheets",
+                    "Verify Daily Attendance & Weekly Status;\n" +
+                    "Read Class-Wise Study Notes & Worksheets Securely;\n" +
+                    "Receive Instant Alerts for Attendance, Marks & New Notes.",
                 fontSize = unifiedHeroFontSize,
                 lineHeight = unifiedHeroLineHeight,
-                color = BrandColors.CardCream
+                color = BrandColors.PureWhite.copy(alpha = 0.92f)
             )
 
             Spacer(modifier = Modifier.height(22.dp))
-            HorizontalDivider(color = BrandColors.CardCream.copy(alpha = 0.25f))
+            HorizontalDivider(color = BrandColors.AquaIce.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
@@ -384,34 +436,36 @@ private fun IdentityHeroCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Active Batches:",
+                        text = "Active Batches",
                         fontSize = unifiedHeroFontSize,
                         lineHeight = unifiedHeroLineHeight,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = BrandColors.AquaIce
                     )
                     Text(
                         text = "$batchCount Classes",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = unifiedHeroFontSize,
                         lineHeight = unifiedHeroLineHeight,
-                        color = BrandColors.CardCream
+                        fontWeight = FontWeight.Bold,
+                        color = BrandColors.PureWhite
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "A Total Of",
+                        text = "Enrolled Cohort",
                         fontSize = unifiedHeroFontSize,
                         lineHeight = unifiedHeroLineHeight,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = BrandColors.AquaIce
                     )
                     Text(
                         text = "$studentCount Students",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = unifiedHeroFontSize,
                         lineHeight = unifiedHeroLineHeight,
-                        color = BrandColors.CardCream
+                        fontWeight = FontWeight.Bold,
+                        color = BrandColors.PureWhite
                     )
                 }
             }
@@ -423,118 +477,123 @@ private fun IdentityHeroCard(
 private fun LoginFormCard(
     activeRoleTab: UserRole,
     onSelectRole: (UserRole) -> Unit,
-    teacherPassword: String,
-    onTeacherPasswordChange: (String) -> Unit,
-    showTeacherPassword: Boolean,
-    onToggleShowTeacherPassword: () -> Unit,
-    teacherError: String,
-    onFillDemoTeacherPassword: () -> Unit,
-    onSubmitTeacher: () -> Unit,
+    googleEmail: String,
+    isBusy: Boolean,
+    adminPassword: String,
+    onAdminPasswordChange: (String) -> Unit,
+    showAdminPassword: Boolean,
+    onToggleShowAdminPassword: () -> Unit,
+    adminError: String,
+    onSubmitAdmin: () -> Unit,
     batches: List<Batch>,
     selectedBatchId: String,
     onBatchChange: (String) -> Unit,
-    studentUserId: String,
-    onStudentUserIdChange: (String) -> Unit,
-    studentPassword: String,
-    onStudentPasswordChange: (String) -> Unit,
-    showStudentPassword: Boolean,
-    onToggleShowStudentPassword: () -> Unit,
-    demoStudentId: String,
-    demoStudentPassword: String,
-    onFillDemoStudentCredentials: () -> Unit,
-    studentError: String,
-    onSubmitStudent: () -> Unit,
+    parentFirstName: String,
+    onParentFirstNameChange: (String) -> Unit,
+    parentPassword: String,
+    onParentPasswordChange: (String) -> Unit,
+    showParentPassword: Boolean,
+    onToggleShowParentPassword: () -> Unit,
+    parentError: String,
+    onSubmitParent: () -> Unit,
+    onSignOutGoogle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = BrandColors.CardCream,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, BrandColors.OutlineSubtle),
-        shadowElevation = 3.dp,
+    ObsidianChromeMatteCard(
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 5.dp,
+        borderWidth = 0.75.dp,
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
             Text(
                 text = "Sign in to Portal",
                 style = MaterialTheme.typography.titleLarge,
-                color = BrandColors.InkPrimary
+                color = BrandColors.PureWhite
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Choose your access role to continue",
+                text = "Choose Admin or Parent access to continue",
                 fontSize = 13.sp,
-                color = BrandColors.InkSecondary
+                color = BrandColors.OnNavyMuted
             )
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Segmented Role Switcher
+            // Segmented Role Switcher (Admin / Parent)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(BrandColors.InputCream)
-                    .border(1.dp, BrandColors.OutlineSubtle, RoundedCornerShape(14.dp))
+                    .background(BrandColors.PureWhite.copy(alpha = 0.14f))
                     .padding(6.dp)
             ) {
-                val isTeacher = activeRoleTab == UserRole.PUBLISHER
+                val isAdmin = activeRoleTab == UserRole.PUBLISHER
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 46.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isTeacher) BrandColors.Crimson else Color.Transparent)
+                        .then(
+                            if (isAdmin) {
+                                Modifier.background(BrandColors.WarmIvory)
+                            } else {
+                                Modifier.background(Color.Transparent)
+                            }
+                        )
                         .clickable { onSelectRole(UserRole.PUBLISHER) }
-                        .testTag("role_tab_publisher")
+                        .testTag("role_tab_admin")
                         .padding(horizontal = 8.dp, vertical = 10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.VerifiedUser,
                         contentDescription = null,
-                        tint = if (isTeacher) Color.White else BrandColors.InkPrimary,
+                        tint = if (isAdmin) BrandColors.OxfordNavy else BrandColors.WarmIvory,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Teacher",
+                        text = "Admin",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isTeacher) Color.White else BrandColors.InkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = if (isAdmin) BrandColors.OxfordNavy else BrandColors.WarmIvory
                     )
                 }
 
-                val isStu = activeRoleTab == UserRole.STUDENT
+                val isParent = activeRoleTab == UserRole.STUDENT
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 46.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isStu) BrandColors.Crimson else Color.Transparent)
+                        .then(
+                            if (isParent) {
+                                Modifier.background(BrandColors.WarmIvory)
+                            } else {
+                                Modifier.background(Color.Transparent)
+                            }
+                        )
                         .clickable { onSelectRole(UserRole.STUDENT) }
-                        .testTag("role_tab_student")
+                        .testTag("role_tab_parent")
                         .padding(horizontal = 8.dp, vertical = 10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.School,
+                        imageVector = Icons.Filled.FamilyRestroom,
                         contentDescription = null,
-                        tint = if (isStu) Color.White else BrandColors.InkPrimary,
+                        tint = if (isParent) BrandColors.OxfordNavy else BrandColors.WarmIvory,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Student",
+                        text = "Parent",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isStu) Color.White else BrandColors.InkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = if (isParent) BrandColors.OxfordNavy else BrandColors.WarmIvory
                     )
                 }
             }
@@ -557,317 +616,321 @@ private fun LoginFormCard(
                     animationSpec = tween(260, easing = FastOutSlowInEasing)
                 )
             ) { currentRole ->
-            if (currentRole == UserRole.PUBLISHER) {
-                Column {
-                Text(
-                    text = "PASSWORD",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BrandColors.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = teacherPassword,
-                    onValueChange = onTeacherPasswordChange,
-                    placeholder = { Text("Enter 10-character password", color = BrandColors.InkMuted) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = BrandColors.InkMuted
+                if (currentRole == UserRole.PUBLISHER) {
+                    Column {
+                        Text(
+                            text = "ADMIN PASSWORD",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandColors.WarmIvory
                         )
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = onToggleShowTeacherPassword) {
-                            Icon(
-                                imageVector = if (showTeacherPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showTeacherPassword) "Hide password" else "Show password",
-                                tint = BrandColors.InkMuted
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = adminPassword,
+                            onValueChange = onAdminPasswordChange,
+                            placeholder = { Text("Enter 10-character admin password", color = BrandColors.InkMuted) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = BrandColors.InkMuted
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = onToggleShowAdminPassword) {
+                                    Icon(
+                                        imageVector = if (showAdminPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showAdminPassword) "Hide password" else "Show password",
+                                        tint = BrandColors.InkMuted
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            visualTransformation = if (showAdminPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                keyboardType = KeyboardType.Ascii,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onSubmitAdmin() }),
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 14.sp,
+                                letterSpacing = 1.5.sp,
+                                color = BrandColors.RoyalNavy
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = BrandColors.InputCream,
+                                unfocusedContainerColor = BrandColors.InputCream,
+                                focusedBorderColor = BrandColors.WarmIvory,
+                                unfocusedBorderColor = BrandColors.WarmIvory.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("publisher_pin_input")
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Manage students & staff, upload Excel/PDF sheets, publish marks & attendance, and broadcast alerts.",
+                            fontSize = 12.sp,
+                            color = BrandColors.OnNavyMuted
+                        )
+
+                        if (adminError.isNotEmpty()) {
+                            Text(
+                                text = adminError,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandColors.OnNavyDanger,
+                                modifier = Modifier.padding(top = 8.dp)
                             )
                         }
-                    },
-                    singleLine = true,
-                    visualTransformation = if (showTeacherPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onSubmitTeacher() }),
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 14.sp,
-                        letterSpacing = 1.5.sp,
-                        color = BrandColors.InkPrimary
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = BrandColors.InputCream,
-                        unfocusedContainerColor = BrandColors.InputCream,
-                        focusedBorderColor = BrandColors.Crimson,
-                        unfocusedBorderColor = BrandColors.OutlineStrong
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("publisher_pin_input")
-                )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Demo Password: ${InstituteConfig.DEMO_TEACHER_PASSWORD}",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 11.5.sp,
-                        color = BrandColors.InkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = onFillDemoTeacherPassword,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("fill_demo_pin_button")
-                    ) {
-                        Text(
-                            text = "Fill Demo Password",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandColors.CrimsonDark
-                        )
+                        Button(
+                            onClick = onSubmitAdmin,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrandColors.WarmIvory,
+                                contentColor = BrandColors.OxfordNavy,
+                                disabledContainerColor = BrandColors.WarmIvory.copy(alpha = 0.55f),
+                                disabledContentColor = BrandColors.OxfordNavy
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("publisher_login_button")
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    color = BrandColors.OxfordNavy,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Connecting...", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Text(
+                                    text = "Unlock Admin Dashboard",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
-                }
-
-                if (teacherError.isNotEmpty()) {
-                    Text(
-                        text = teacherError,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BrandColors.CrimsonDark,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = onSubmitTeacher,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandColors.Crimson,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("publisher_login_button")
-                ) {
-                    Text(
-                        text = "Unlock Teacher Dashboard",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                }
-            } else {
-                Column {
-                Text(
-                    text = "Read-only access to your individual performance, personal attendance & class notes",
-                    fontSize = 12.5.sp,
-                    color = BrandColors.InkSecondary
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                CreamDropdownSelector(
-                    label = "Select Batch",
-                    selectedValue = selectedBatchId,
-                    options = batches.map { SelectOption(it.id, it.name) },
-                    onSelect = onBatchChange,
-                    testTag = "student_batch_dropdown"
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "User ID",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BrandColors.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                OutlinedTextField(
-                    value = studentUserId,
-                    onValueChange = onStudentUserIdChange,
-                    placeholder = { Text("Enter User ID (e.g. $demoStudentId)", color = BrandColors.InkMuted) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Badge,
-                            contentDescription = null,
-                            tint = BrandColors.InkMuted
+                } else {
+                    Column {
+                        Text(
+                            text = "Select your child's batch and enter their first name & password to access their live report card and notes.",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = BrandColors.OnNavyMuted
                         )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Next
-                    ),
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 14.sp,
-                        color = BrandColors.InkPrimary
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = BrandColors.InputCream,
-                        unfocusedContainerColor = BrandColors.InputCream,
-                        focusedBorderColor = BrandColors.Crimson,
-                        unfocusedBorderColor = BrandColors.OutlineStrong
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("student_user_id_input")
-                )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "Password (10 digits)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BrandColors.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                OutlinedTextField(
-                    value = studentPassword,
-                    onValueChange = onStudentPasswordChange,
-                    placeholder = { Text("Enter 10-digit student password", color = BrandColors.InkMuted) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = BrandColors.InkMuted
+                        CreamDropdownSelector(
+                            label = "Select Batch",
+                            selectedValue = selectedBatchId,
+                            options = listOf(SelectOption("", "Select Batch...")) +
+                                batches.map { SelectOption(it.id, it.name) },
+                            onSelect = onBatchChange,
+                            testTag = "parent_batch_dropdown",
+                            accentColor = BrandColors.RoyalNavy
                         )
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = onToggleShowStudentPassword) {
-                            Icon(
-                                imageVector = if (showStudentPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showStudentPassword) "Hide password" else "Show password",
-                                tint = BrandColors.InkMuted
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Student Name (First Name Only)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandColors.WarmIvory
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedTextField(
+                            value = parentFirstName,
+                            onValueChange = onParentFirstNameChange,
+                            placeholder = { Text("e.g. Aadya", color = BrandColors.InkMuted) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Person,
+                                    contentDescription = null,
+                                    tint = BrandColors.InkMuted
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next
+                            ),
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 14.sp,
+                                color = BrandColors.RoyalNavy
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = BrandColors.InputCream,
+                                unfocusedContainerColor = BrandColors.InputCream,
+                                focusedBorderColor = BrandColors.WarmIvory,
+                                unfocusedBorderColor = BrandColors.WarmIvory.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("student_user_id_input")
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Password",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandColors.WarmIvory
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedTextField(
+                            value = parentPassword,
+                            onValueChange = onParentPasswordChange,
+                            placeholder = { Text("Enter password (default THYNK12345)", color = BrandColors.InkMuted) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = BrandColors.InkMuted
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = onToggleShowParentPassword) {
+                                    Icon(
+                                        imageVector = if (showParentPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showParentPassword) "Hide password" else "Show password",
+                                        tint = BrandColors.InkMuted
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            visualTransformation = if (showParentPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                keyboardType = KeyboardType.Ascii,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onSubmitParent() }),
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 14.sp,
+                                letterSpacing = 1.2.sp,
+                                color = BrandColors.RoyalNavy
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = BrandColors.InputCream,
+                                unfocusedContainerColor = BrandColors.InputCream,
+                                focusedBorderColor = BrandColors.WarmIvory,
+                                unfocusedBorderColor = BrandColors.WarmIvory.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("student_password_input")
+                        )
+
+                        if (parentError.isNotEmpty()) {
+                            Text(
+                                text = parentError,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandColors.OnNavyDanger,
+                                modifier = Modifier.padding(top = 8.dp)
                             )
                         }
-                    },
-                    singleLine = true,
-                    visualTransformation = if (showStudentPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.NumberPassword,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onSubmitStudent() }),
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 14.sp,
-                        letterSpacing = 1.5.sp,
-                        color = BrandColors.InkPrimary
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = BrandColors.InputCream,
-                        unfocusedContainerColor = BrandColors.InputCream,
-                        focusedBorderColor = BrandColors.Crimson,
-                        unfocusedBorderColor = BrandColors.OutlineStrong
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("student_password_input")
-                )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Demo ID: $demoStudentId · Pwd: $demoStudentPassword",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 11.5.sp,
-                        color = BrandColors.InkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = onFillDemoStudentCredentials,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("fill_demo_password_button")
-                    ) {
-                        Text(
-                            text = "Fill Demo",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandColors.CrimsonDark
-                        )
+                        Button(
+                            onClick = onSubmitParent,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrandColors.WarmIvory,
+                                contentColor = BrandColors.OxfordNavy,
+                                disabledContainerColor = BrandColors.WarmIvory.copy(alpha = 0.55f),
+                                disabledContentColor = BrandColors.OxfordNavy
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("student_login_button")
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    color = BrandColors.OxfordNavy,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verifying...", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Text(
+                                    text = "Open Parent Dashboard",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
-
-                if (studentError.isNotEmpty()) {
-                    Text(
-                        text = studentError,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BrandColors.CrimsonDark,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = onSubmitStudent,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandColors.Crimson,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("student_login_button")
-                ) {
-                    Text(
-                        text = "Open Student Dashboard",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                }
-            }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = BrandColors.OutlineSubtle)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Data persists locally on your device for instant offline-ready operation.",
-                fontSize = 12.sp,
-                color = BrandColors.InkSecondary
-            )
+            HorizontalDivider(color = BrandColors.WarmIvory.copy(alpha = 0.22f))
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (googleEmail.isNotBlank()) "Google: $googleEmail" else "Connected to Cloud Sync",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = BrandColors.OnNavyMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onSignOutGoogle,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("sign_out_google_button")
+                ) {
+                    Text(
+                        text = "Change Account",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BrandColors.WarmIvory
+                    )
+                }
+            }
         }
     }
 }

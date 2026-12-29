@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Signed-in Google user profile and linked academy/parent portal state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "activeRole": { "type": "string", "enum": ["", "teacher", "parent"] },
+        "linkedAcademyId": { "type": "string" },
+        "linkedStudentDocId": { "type": "string" },
+        "linkedClassName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "activeRole", "createdAt", "updatedAt"]
+    },
+    "Academy": {
+      "title": "Academy",
+      "description": "Institute workspace container holding teacher access list",
+      "type": "object",
+      "properties": {
+        "academyId": { "type": "string" },
+        "name": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "teacherUids": { "type": "array", "items": { "type": "string" } },
+        "teacherClaimProof": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["academyId", "name", "ownerUid", "teacherUids", "createdAt", "updatedAt"]
+    },
+    "AcademyPrivateConfig": {
+      "title": "AcademyPrivateConfig",
+      "description": "Teacher-only verification hashes for granting teacher portal access",
+      "type": "object",
+      "properties": {
+        "teacherCodeHash": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherCodeHash", "updatedBy", "updatedAt"]
+    },
+    "CredentialIndex": {
+      "title": "CredentialIndex",
+      "description": "Zero-PII lookup index keyed by SHA-256 of student User ID and password",
+      "type": "object",
+      "properties": {
+        "academyId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "batchId": { "type": "string" },
+        "className": { "type": "string" },
+        "candidateDocIds": { "type": "array", "items": { "type": "string" } },
+        "candidateNames": { "type": "array", "items": { "type": "string" } },
+        "teacherUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["academyId", "studentDocId", "batchId", "className", "teacherUid", "updatedAt"]
+    },
+    "StudentSecret": {
+      "title": "StudentSecret",
+      "description": "Teacher-only credential verification hash and assigned password for a student record",
+      "type": "object",
+      "properties": {
+        "studentDocId": { "type": "string" },
+        "credentialHash": { "type": "string" },
+        "password": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentDocId", "credentialHash", "teacherUid", "updatedAt"]
+    },
+    "Batch": {
+      "title": "Batch",
+      "description": "Academic batch definition within the academy",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "className": { "type": "string" },
+        "batchCode": { "type": "string" },
+        "subjects": { "type": "array", "items": { "type": "string" } },
+        "teacherUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "className", "batchCode", "subjects", "teacherUid", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record scoped to teachers and verified linked parents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "batchId": { "type": "string" },
+        "parentName": { "type": "string" },
+        "phone": { "type": "string" },
+        "motherName": { "type": "string" },
+        "motherPhone": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "fatherPhone": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "joinedDate": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "parentUids": { "type": "array", "items": { "type": "string" } },
+        "claimHash": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "batchId", "parentName", "phone", "schoolName", "joinedDate", "teacherUid", "parentUids", "updatedAt"]
+    },
+    "WeeklyTestScore": {
+      "title": "WeeklyTestScore",
+      "description": "Weekly assessment score scoped to teachers and child's verified parents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "batchId": { "type": "string" },
+        "subject": { "type": "string" },
+        "month": { "type": "string" },
+        "week": { "type": "integer" },
+        "testTitle": { "type": "string" },
+        "maxMarks": { "type": "number" },
+        "marksScored": { "type": ["number", "null"] },
+        "isAbsent": { "type": "boolean" },
+        "updatedAt": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "studentDocId", "batchId", "subject", "month", "week", "testTitle", "maxMarks", "isAbsent", "updatedAt", "teacherUid", "syncedAt"]
+    },
+    "StudentAttendanceRecord": {
+      "title": "StudentAttendanceRecord",
+      "description": "Daily student attendance record scoped to teachers and child's verified parents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "batchId": { "type": "string" },
+        "date": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "studentDocId", "batchId", "date", "statusLabel", "teacherUid", "syncedAt"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Class-scoped notes and worksheets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "className": { "type": "string" },
+        "subject": { "type": "string" },
+        "week": { "type": "integer" },
+        "fileTypeLabel": { "type": "string" },
+        "uploadDate": { "type": "string" },
+        "month": { "type": ["string", "null"] },
+        "summary": { "type": "string" },
+        "contentBody": { "type": "string" },
+        "externalLink": { "type": ["string", "null"] },
+        "attachmentName": { "type": ["string", "null"] },
+        "attachmentBase64": { "type": ["string", "null"] },
+        "uploadedBy": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "className", "subject", "week", "fileTypeLabel", "uploadDate", "summary", "contentBody", "uploadedBy", "teacherUid", "syncedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Teacher-only faculty roster entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "department": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roleTitle", "department", "teacherUid", "syncedAt"]
+    },
+    "StaffAttendanceRecord": {
+      "title": "StaffAttendanceRecord",
+      "description": "Teacher-only daily faculty attendance record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "staffId": { "type": "string" },
+        "date": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "remarks": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "staffId", "date", "statusLabel", "remarks", "teacherUid", "syncedAt"]
+    },
+    "RegistrationInquiry": {
+      "title": "RegistrationInquiry",
+      "description": "Teacher-only admission inquiry record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "fullName": { "type": "string" },
+        "parentName": { "type": "string" },
+        "phone": { "type": "string" },
+        "currentGrade": { "type": "string" },
+        "targetBatchId": { "type": "string" },
+        "subjectsInterested": { "type": "array", "items": { "type": "string" } },
+        "expectedJoiningDate": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "remarks": { "type": "string" },
+        "enrolledStudentId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "parentName", "phone", "currentGrade", "targetBatchId", "subjectsInterested", "expectedJoiningDate", "statusLabel", "remarks", "createdAt", "teacherUid", "syncedAt"]
+    },
+    "Notification": {
+      "title": "AcademyNotification",
+      "description": "Scoped alert for daily attendance, weekly marks updates, or newly published notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "typeLabel": { "type": "string", "enum": ["Daily Attendance", "Marks Update", "New Notes"] },
+        "scopeKey": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "targetBatchId": { "type": "string" },
+        "targetClassName": { "type": "string" },
+        "targetStudentId": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "createdDateLabel": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "typeLabel", "scopeKey", "title", "message", "createdAtMs", "createdDateLabel", "createdBy", "teacherUid", "syncedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "User profile and portal linkage" },
+    "/academies/{academyId}": { "schema": "Academy", "description": "Academy teacher ownership and access" },
+    "/academies/{academyId}/private/{docId}": { "schema": "AcademyPrivateConfig", "description": "Teacher credential hash" },
+    "/credential_index/{grantHash}": { "schema": "CredentialIndex", "description": "Zero-PII SHA-256 credential pointer" },
+    "/academies/{academyId}/student_secrets/{studentDocId}": { "schema": "StudentSecret", "description": "Teacher-only student secret hash" },
+    "/academies/{academyId}/batches/{batchId}": { "schema": "Batch", "description": "Academy batch directory" },
+    "/academies/{academyId}/students/{studentDocId}": { "schema": "Student", "description": "Enrolled student records" },
+    "/academies/{academyId}/scores/{scoreId}": { "schema": "WeeklyTestScore", "description": "Weekly test scores" },
+    "/academies/{academyId}/student_attendance/{recordId}": { "schema": "StudentAttendanceRecord", "description": "Daily student attendance" },
+    "/academies/{academyId}/materials/{materialId}": { "schema": "StudyMaterial", "description": "Class study materials" },
+    "/academies/{academyId}/staff/{staffId}": { "schema": "StaffMember", "description": "Faculty members" },
+    "/academies/{academyId}/staff_attendance/{recordId}": { "schema": "StaffAttendanceRecord", "description": "Faculty attendance" },
+    "/academies/{academyId}/registrations/{regId}": { "schema": "RegistrationInquiry", "description": "Admissions tracker" },
+    "/academies/{academyId}/notifications/{notifId}": { "schema": "Notification", "description": "Real-time student and class notifications" }
+  }
+}

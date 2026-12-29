@@ -3,8 +3,8 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,36 +30,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.config.InstituteConfig
-import com.example.ui.components.AcademicEmblem
-import com.example.ui.components.EmblemVariant
-import com.example.ui.components.InstituteWordmark
+import com.example.ui.components.InstituteLogoImage
+import com.example.ui.components.ObsidianChromeMatteCard
+import com.example.ui.components.obsidianChromeBackdrop
 import com.example.ui.theme.BrandColors
+import com.example.ui.theme.ObsidianChrome
 import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(onComplete: () -> Unit) {
     val progress = remember { Animatable(0f) }
+    val contentScale = remember { Animatable(0.94f) }
     val textAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        contentScale.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+        )
+    }
 
     LaunchedEffect(Unit) {
         textAlpha.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 550, delayMillis = 300, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 280, delayMillis = 90, easing = FastOutSlowInEasing)
         )
     }
 
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 2000, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
         )
-        delay(200)
+        delay(60)
         onComplete()
     }
 
@@ -66,71 +78,63 @@ fun SplashScreen(onComplete: () -> Unit) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(BrandColors.Crimson)
+            .obsidianChromeBackdrop()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 24.dp)
             .testTag("splash_screen")
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            Surface(
+                color = BrandColors.PureWhite.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BrandColors.CardCream.copy(alpha = 0.15f))
-                    .border(
-                        width = 1.dp,
-                        color = BrandColors.CardCream.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(24.dp)
-                    )
+                    .fillMaxWidth()
+                    .scale(contentScale.value)
             ) {
-                AcademicEmblem(
-                    size = 64.dp,
-                    animated = true,
-                    variant = EmblemVariant.LIGHT
+                InstituteLogoImage(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            InstituteWordmark(
-                color = Color.White,
-                fontSize = 34.sp,
-                modifier = Modifier.alpha(textAlpha.value)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = InstituteConfig.INSTITUTE_SUBTITLE,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.4.sp,
-                color = BrandColors.CardCream,
+                letterSpacing = 0.8.sp,
+                textAlign = TextAlign.Center,
+                color = BrandColors.Onyx,
                 modifier = Modifier.alpha(textAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             Box(
                 modifier = Modifier
-                    .width(128.dp)
-                    .height(4.dp)
+                    .width(164.dp)
+                    .height(6.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(BrandColors.CardCream.copy(alpha = 0.25f))
+                    .background(BrandColors.BlueSlate.copy(alpha = 0.28f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(progress.value)
-                        .background(BrandColors.CardCream)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(ObsidianChrome.chromeBarGradient())
                 )
             }
 
-            Spacer(modifier = Modifier.height(44.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             TextButton(
                 onClick = onComplete,
@@ -138,9 +142,9 @@ fun SplashScreen(onComplete: () -> Unit) {
             ) {
                 Text(
                     text = "Continue to Login",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BrandColors.CardCream
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrandColors.Onyx
                 )
             }
         }

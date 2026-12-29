@@ -7,7 +7,7 @@ enum class UserRole {
 
 sealed class AuthSession {
     data class Publisher(
-        val displayName: String = "Academic Publisher"
+        val displayName: String = "Admin"
     ) : AuthSession()
 
     data class StudentSession(
@@ -34,14 +34,35 @@ data class Batch(
 )
 
 data class Student(
-    val id: String, // Unique Student User ID used for login (e.g. STU-101)
+    val id: String, // e.g. 26XCBSEAADYA, 26XICSEAAPTI, 26IXCBSEAARUSH
     val name: String,
     val batchId: String,
-    val password: String, // 10-digit student login password
+    val password: String, // THYNK12345 default or Teacher-assigned password
     val parentName: String,
     val phone: String,
-    val joinedDate: String
-)
+    val schoolName: String = "",
+    val joinedDate: String,
+    val motherName: String = "",
+    val motherPhone: String = "",
+    val fatherName: String = "",
+    val fatherPhone: String = ""
+) {
+    val primaryPhone: String
+        get() = phone.ifBlank { fatherPhone.ifBlank { motherPhone } }
+
+    val displayParentsLine: String
+        get() {
+            val parts = buildList {
+                if (fatherName.isNotBlank()) {
+                    add(if (fatherPhone.isNotBlank()) "Father: $fatherName ($fatherPhone)" else "Father: $fatherName")
+                }
+                if (motherName.isNotBlank()) {
+                    add(if (motherPhone.isNotBlank()) "Mother: $motherName ($motherPhone)" else "Mother: $motherName")
+                }
+            }
+            return if (parts.isNotEmpty()) parts.joinToString(" · ") else parentName
+        }
+}
 
 data class StaffMember(
     val id: String,
@@ -126,18 +147,53 @@ data class StudyMaterial(
     val externalLink: String? = null,
     val attachmentName: String? = null,
     val attachmentUri: String? = null,
-    val uploadedBy: String
+    val uploadedBy: String,
+    val month: String = "",
+    val attachmentBase64: String? = null
+) {
+    val resolvedMonthKey: String
+        get() = month.ifBlank {
+            com.example.config.InstituteConfig.monthKeyFromDate(uploadDate)
+        }
+}
+
+enum class NotificationType(val label: String) {
+    ATTENDANCE("Daily Attendance"),
+    MARKS("Marks Update"),
+    NOTES("New Notes");
+
+    companion object {
+        fun fromLabel(label: String): NotificationType =
+            entries.firstOrNull { it.label == label } ?: NOTES
+    }
+}
+
+data class AcademyNotification(
+    val id: String,
+    val type: NotificationType,
+    val scopeKey: String, // "student:<studentDocId>" or "class:<className>"
+    val title: String,
+    val message: String,
+    val targetBatchId: String = "",
+    val targetClassName: String = "",
+    val targetStudentId: String = "",
+    val createdAtMs: Long,
+    val createdDateLabel: String,
+    val createdBy: String = "Admin"
 )
 
 enum class InquiryStatus(val label: String) {
     NEW_INQUIRY("New Inquiry"),
-    DEMO_SCHEDULED("Demo Class Scheduled"),
-    FEE_PENDING("Fee Pending"),
-    CONFIRMED("Confirmed");
+    ADMISSION("Admission"),
+    SECOND_INSTALLMENT("Second Installment");
 
     companion object {
-        fun fromLabel(label: String): InquiryStatus =
-            entries.firstOrNull { it.label == label } ?: NEW_INQUIRY
+        fun fromLabel(label: String): InquiryStatus = when (label.trim()) {
+            "Confirmed", "Admission" -> ADMISSION
+            "Second Installment", "Fee Pending" -> SECOND_INSTALLMENT
+            "Demo Class Scheduled", "New Inquiry" -> NEW_INQUIRY
+            else -> entries.firstOrNull { it.label.equals(label.trim(), ignoreCase = true) } ?: NEW_INQUIRY
+        }
     }
 }
 
@@ -153,11 +209,21 @@ data class RegistrationInquiry(
     val status: InquiryStatus,
     val remarks: String,
     val enrolledStudentId: String? = null,
-    val createdAt: String
+    val createdAt: String,
+    val schoolName: String = "",
+    val fatherPhone: String = "",
+    val motherPhone: String = "",
+    val pendingInstallmentOption: String = "",
+    val installmentPaidType: String = "",
+    val paymentEntryState: String = "",
+    val amountPaid: String = "",
+    val amountToBePaid: String = "",
+    val remainingAmount: String = "",
+    val modeOfPayment: String = ""
 )
 
 data class AcademicDataState(
-    val version: Int = 4,
+    val version: Int = com.example.config.InstituteConfig.DATA_SCHEMA_VERSION,
     val batches: List<Batch>,
     val students: List<Student>,
     val staff: List<StaffMember>,
@@ -165,5 +231,6 @@ data class AcademicDataState(
     val staffAttendance: List<StaffAttendanceRecord>,
     val weeklyScores: List<WeeklyTestScore>,
     val materials: List<StudyMaterial>,
-    val registrations: List<RegistrationInquiry>
+    val registrations: List<RegistrationInquiry>,
+    val notifications: List<AcademyNotification> = emptyList()
 )

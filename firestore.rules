@@ -1,0 +1,581 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 120 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'sin.gokumui@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidCurrentAdminProof(proof) {
+      return proof is string && proof == 'a419bae421b0d840c0fa720a36b98ce50136c9e18d1bcb3f629b760f0dc83c9a';
+    }
+
+    function isAcademyTeacher(academyId) {
+      return isSignedIn() && isValidId(academyId) && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/academies/$(academyId)/teachers/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/academies/$(academyId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/academies/$(academyId)).data.teacherUids
+        )
+      );
+    }
+
+    function isLinkedAcademyMember(academyId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedAcademyId == academyId
+        )
+      );
+    }
+
+    function isLinkedParentOfStudentDoc(academyId, studentDocId) {
+      return isSignedIn() &&
+        isValidId(studentDocId) &&
+        (
+          (
+            exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.studentDocId == studentDocId
+          ) ||
+          (
+            exists(/databases/$(database)/documents/academies/$(academyId)/students/$(studentDocId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/academies/$(academyId)/students/$(studentDocId)).data.parentUids
+          )
+        );
+    }
+
+    function isValidUserPayload(d, userId) {
+      return d.keys().hasOnly([
+          'userId', 'email', 'activeRole', 'linkedAcademyId',
+          'linkedStudentDocId', 'linkedClassName', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasAll(['userId', 'email', 'activeRole', 'createdAt', 'updatedAt']) &&
+        d.userId == userId &&
+        isStr(d.email, 0, 200) &&
+        d.activeRole in ['', 'teacher', 'parent'] &&
+        (!('linkedAcademyId' in d) || isStr(d.linkedAcademyId, 0, 120)) &&
+        (!('linkedStudentDocId' in d) || isStr(d.linkedStudentDocId, 0, 120)) &&
+        (!('linkedClassName' in d) || isStr(d.linkedClassName, 0, 120)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidStudentPayload(d) {
+      return d.keys().hasOnly([
+          'id', 'name', 'batchId', 'parentName', 'phone', 'schoolName',
+          'joinedDate', 'teacherUid', 'parentUids', 'claimHash', 'updatedAt',
+          'motherName', 'motherPhone', 'fatherName', 'fatherPhone'
+        ]) &&
+        d.keys().hasAll([
+          'id', 'name', 'batchId', 'parentName', 'phone', 'schoolName',
+          'joinedDate', 'teacherUid', 'parentUids', 'updatedAt'
+        ]) &&
+        isStr(d.id, 1, 120) &&
+        isStr(d.name, 1, 140) &&
+        isStr(d.batchId, 1, 120) &&
+        isStr(d.parentName, 0, 140) &&
+        isStr(d.phone, 0, 40) &&
+        isStr(d.schoolName, 0, 160) &&
+        isStr(d.joinedDate, 0, 32) &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.parentUids is list && d.parentUids.size() <= 30 &&
+        (!('claimHash' in d) || isStr(d.claimHash, 0, 128)) &&
+        (!('motherName' in d) || isStr(d.motherName, 0, 140)) &&
+        (!('motherPhone' in d) || isStr(d.motherPhone, 0, 40)) &&
+        (!('fatherName' in d) || isStr(d.fatherName, 0, 140)) &&
+        (!('fatherPhone' in d) || isStr(d.fatherPhone, 0, 40)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidScorePayload(d) {
+      return d.keys().hasOnly([
+          'id', 'studentId', 'studentDocId', 'batchId', 'subject', 'month', 'week',
+          'testTitle', 'maxMarks', 'marksScored', 'isAbsent', 'updatedAt', 'teacherUid', 'syncedAt'
+        ]) &&
+        d.keys().hasAll([
+          'id', 'studentId', 'studentDocId', 'batchId', 'subject', 'month', 'week',
+          'testTitle', 'maxMarks', 'isAbsent', 'updatedAt', 'teacherUid', 'syncedAt'
+        ]) &&
+        isStr(d.id, 1, 140) &&
+        isStr(d.studentId, 1, 120) &&
+        isValidId(d.studentDocId) &&
+        isStr(d.batchId, 1, 120) &&
+        isStr(d.subject, 1, 60) &&
+        isStr(d.month, 1, 40) &&
+        d.week is int && d.week >= 1 && d.week <= 12 &&
+        isStr(d.testTitle, 1, 200) &&
+        d.maxMarks is number && d.maxMarks > 0 && d.maxMarks <= 1000 &&
+        (!('marksScored' in d) || d.marksScored == null || (d.marksScored is number && d.marksScored >= 0 && d.marksScored <= d.maxMarks)) &&
+        d.isAbsent is bool &&
+        isStr(d.updatedAt, 1, 64) &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.syncedAt is timestamp;
+    }
+
+    function isValidAttendancePayload(d) {
+      return d.keys().hasOnly([
+          'id', 'studentId', 'studentDocId', 'batchId', 'date', 'statusLabel', 'teacherUid', 'syncedAt'
+        ]) &&
+        d.keys().hasAll([
+          'id', 'studentId', 'studentDocId', 'batchId', 'date', 'statusLabel', 'teacherUid', 'syncedAt'
+        ]) &&
+        isStr(d.id, 1, 160) &&
+        isStr(d.studentId, 1, 120) &&
+        isValidId(d.studentDocId) &&
+        isStr(d.batchId, 1, 120) &&
+        isStr(d.date, 4, 32) &&
+        d.statusLabel in ['Present', 'Absent', 'Late'] &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.syncedAt is timestamp;
+    }
+
+    function isValidBatchPayload(d) {
+      return d.keys().hasOnly(['id', 'name', 'className', 'batchCode', 'subjects', 'teacherUid', 'updatedAt']) &&
+        d.keys().hasAll(['id', 'name', 'className', 'batchCode', 'subjects', 'teacherUid', 'updatedAt']) &&
+        isStr(d.id, 1, 120) &&
+        isStr(d.name, 1, 120) &&
+        isStr(d.className, 1, 100) &&
+        isStr(d.batchCode, 1, 80) &&
+        d.subjects is list && d.subjects.size() <= 12 &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidMaterialPayload(d) {
+      return d.keys().hasOnly([
+          'id', 'title', 'className', 'subject', 'week', 'fileTypeLabel', 'uploadDate', 'month',
+          'summary', 'contentBody', 'externalLink', 'attachmentName', 'attachmentBase64',
+          'uploadedBy', 'teacherUid', 'syncedAt'
+        ]) &&
+        d.keys().hasAll([
+          'id', 'title', 'className', 'subject', 'week', 'fileTypeLabel', 'uploadDate',
+          'summary', 'contentBody', 'uploadedBy', 'teacherUid', 'syncedAt'
+        ]) &&
+        isStr(d.id, 1, 120) &&
+        isStr(d.title, 1, 240) &&
+        isStr(d.className, 1, 100) &&
+        isStr(d.subject, 1, 60) &&
+        d.week is int && d.week >= 1 && d.week <= 12 &&
+        isStr(d.fileTypeLabel, 1, 40) &&
+        isStr(d.uploadDate, 4, 32) &&
+        (!('month' in d) || d.month == null || isStr(d.month, 0, 24)) &&
+        isStr(d.summary, 1, 1000) &&
+        isStr(d.contentBody, 1, 15000) &&
+        (!('externalLink' in d) || d.externalLink == null || isStr(d.externalLink, 0, 500)) &&
+        (!('attachmentName' in d) || d.attachmentName == null || isStr(d.attachmentName, 0, 240)) &&
+        (!('attachmentBase64' in d) || d.attachmentBase64 == null || isStr(d.attachmentBase64, 0, 950000)) &&
+        isStr(d.uploadedBy, 1, 140) &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.syncedAt is timestamp;
+    }
+
+    function isValidNotificationPayload(d) {
+      return d.keys().hasOnly([
+          'id', 'typeLabel', 'scopeKey', 'title', 'message',
+          'targetBatchId', 'targetClassName', 'targetStudentId',
+          'createdAtMs', 'createdDateLabel', 'createdBy', 'teacherUid', 'syncedAt'
+        ]) &&
+        d.keys().hasAll([
+          'id', 'typeLabel', 'scopeKey', 'title', 'message',
+          'createdAtMs', 'createdDateLabel', 'createdBy', 'teacherUid', 'syncedAt'
+        ]) &&
+        isStr(d.id, 1, 140) &&
+        d.typeLabel in ['Daily Attendance', 'Marks Update', 'New Notes'] &&
+        isStr(d.scopeKey, 1, 160) &&
+        isStr(d.title, 1, 200) &&
+        isStr(d.message, 1, 600) &&
+        (!('targetBatchId' in d) || isStr(d.targetBatchId, 0, 120)) &&
+        (!('targetClassName' in d) || isStr(d.targetClassName, 0, 120)) &&
+        (!('targetStudentId' in d) || isStr(d.targetStudentId, 0, 120)) &&
+        d.createdAtMs is int && d.createdAtMs >= 0 &&
+        isStr(d.createdDateLabel, 1, 40) &&
+        isStr(d.createdBy, 1, 120) &&
+        isStr(d.teacherUid, 1, 128) &&
+        d.syncedAt is timestamp;
+    }
+
+    // ==================== ADMINS ====================
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // ==================== USERS ====================
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidUserPayload(request.resource.data, userId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidUserPayload(request.resource.data, userId) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(userId);
+    }
+
+    // ==================== CREDENTIAL INDEX (ZERO PII) ====================
+    match /credential_index/{grantHash} {
+      allow get: if isSignedIn() && isValidId(grantHash);
+      allow list: if false;
+      allow create: if isValidId(grantHash) &&
+        isAcademyTeacher(request.resource.data.academyId) &&
+        request.resource.data.keys().hasOnly([
+          'academyId', 'studentDocId', 'batchId', 'className',
+          'candidateDocIds', 'candidateNames', 'teacherUid', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll(['academyId', 'studentDocId', 'batchId', 'className', 'teacherUid', 'updatedAt']) &&
+        isValidId(request.resource.data.studentDocId) &&
+        isStr(request.resource.data.batchId, 1, 120) &&
+        isStr(request.resource.data.className, 1, 100) &&
+        (!('candidateDocIds' in request.resource.data) || (request.resource.data.candidateDocIds is list && request.resource.data.candidateDocIds.size() <= 10)) &&
+        (!('candidateNames' in request.resource.data) || (request.resource.data.candidateNames is list && request.resource.data.candidateNames.size() <= 10)) &&
+        request.resource.data.teacherUid == request.auth.uid &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(grantHash) &&
+        isAcademyTeacher(resource.data.academyId) &&
+        isAcademyTeacher(request.resource.data.academyId) &&
+        request.resource.data.keys().hasOnly([
+          'academyId', 'studentDocId', 'batchId', 'className',
+          'candidateDocIds', 'candidateNames', 'teacherUid', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll(['academyId', 'studentDocId', 'batchId', 'className', 'teacherUid', 'updatedAt']) &&
+        isValidId(request.resource.data.studentDocId) &&
+        isStr(request.resource.data.batchId, 1, 120) &&
+        isStr(request.resource.data.className, 1, 100) &&
+        (!('candidateDocIds' in request.resource.data) || (request.resource.data.candidateDocIds is list && request.resource.data.candidateDocIds.size() <= 10)) &&
+        (!('candidateNames' in request.resource.data) || (request.resource.data.candidateNames is list && request.resource.data.candidateNames.size() <= 10)) &&
+        request.resource.data.teacherUid == request.auth.uid &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isAcademyTeacher(resource.data.academyId);
+    }
+
+    // ==================== ACADEMIES ====================
+    match /academies/{academyId} {
+      allow get: if isAcademyTeacher(academyId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(academyId) &&
+        (
+          isAdmin() ||
+          (
+            'teacherClaimProof' in request.resource.data &&
+            isValidCurrentAdminProof(request.resource.data.teacherClaimProof) &&
+            request.resource.data.teacherUids.size() == 1
+          )
+        ) &&
+        request.resource.data.keys().hasOnly(['academyId', 'name', 'ownerUid', 'teacherUids', 'teacherClaimProof', 'createdAt', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['academyId', 'name', 'ownerUid', 'teacherUids', 'createdAt', 'updatedAt']) &&
+        request.resource.data.academyId == academyId &&
+        isStr(request.resource.data.name, 1, 120) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.teacherUids is list &&
+        request.resource.data.teacherUids.size() <= 50 &&
+        request.auth.uid in request.resource.data.teacherUids &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(academyId) && (
+        (
+          isAcademyTeacher(academyId) &&
+          request.resource.data.keys().hasOnly(['academyId', 'name', 'ownerUid', 'teacherUids', 'teacherClaimProof', 'createdAt', 'updatedAt']) &&
+          request.resource.data.academyId == academyId &&
+          request.resource.data.ownerUid == resource.data.ownerUid &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.teacherUids is list &&
+          request.resource.data.teacherUids.size() <= 50
+        ) ||
+        (
+          // Verified Teacher claiming access with private SHA-256 teacherClaimProof
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teacherUids', 'teacherClaimProof', 'updatedAt']) &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.teacherUids is list &&
+          request.resource.data.teacherUids.size() <= 50 &&
+          request.resource.data.teacherUids.size() <= resource.data.teacherUids.size() + 1 &&
+          request.resource.data.teacherUids.hasAll(resource.data.teacherUids) &&
+          request.auth.uid in request.resource.data.teacherUids &&
+          (
+            isValidCurrentAdminProof(request.resource.data.teacherClaimProof) ||
+            (
+              exists(/databases/$(database)/documents/academies/$(academyId)/private/config) &&
+              request.resource.data.teacherClaimProof == get(/databases/$(database)/documents/academies/$(academyId)/private/config).data.teacherCodeHash
+            )
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
+
+      // Sharded Admin/Teacher Membership (1 doc per Google UID — scales to 10,000+ concurrent logins)
+      match /teachers/{teacherUid} {
+        allow get: if isOwner(teacherUid) || isAcademyTeacher(academyId);
+        allow list: if isAcademyTeacher(academyId);
+        allow create, update: if isOwner(teacherUid) &&
+          isValidId(academyId) &&
+          request.resource.data.keys().hasOnly(['uid', 'email', 'teacherClaimProof', 'updatedAt']) &&
+          request.resource.data.keys().hasAll(['uid', 'email', 'teacherClaimProof', 'updatedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          isStr(request.resource.data.email, 0, 200) &&
+          request.resource.data.updatedAt == request.time &&
+          (
+            isAdmin() ||
+            isValidCurrentAdminProof(request.resource.data.teacherClaimProof) ||
+            (
+              exists(/databases/$(database)/documents/academies/$(academyId)/private/config) &&
+              request.resource.data.teacherClaimProof == get(/databases/$(database)/documents/academies/$(academyId)/private/config).data.teacherCodeHash
+            )
+          );
+        allow delete: if isOwner(teacherUid) || isAdmin();
+      }
+
+      // Sharded Parent Access Grants (1 doc per Google UID — zero student-doc contention at 10,000+ scale)
+      match /parent_grants/{grantUid} {
+        allow get: if isOwner(grantUid) || isAcademyTeacher(academyId);
+        allow list: if isAcademyTeacher(academyId);
+        allow create, update: if isOwner(grantUid) &&
+          isValidId(academyId) &&
+          request.resource.data.keys().hasOnly(['uid', 'studentDocId', 'batchId', 'className', 'claimHash', 'updatedAt']) &&
+          request.resource.data.keys().hasAll(['uid', 'studentDocId', 'batchId', 'className', 'claimHash', 'updatedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          isValidId(request.resource.data.studentDocId) &&
+          isStr(request.resource.data.batchId, 1, 120) &&
+          isStr(request.resource.data.className, 1, 100) &&
+          request.resource.data.updatedAt == request.time &&
+          exists(/databases/$(database)/documents/academies/$(academyId)/student_secrets/$(request.resource.data.studentDocId)) &&
+          request.resource.data.claimHash == get(/databases/$(database)/documents/academies/$(academyId)/student_secrets/$(request.resource.data.studentDocId)).data.credentialHash;
+        allow delete: if isOwner(grantUid) || isAcademyTeacher(academyId);
+      }
+
+      // Private Teacher Verification Hash
+      match /private/{docId} {
+        allow get, list, delete: if isAcademyTeacher(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isStr(request.resource.data.teacherCodeHash, 32, 128) &&
+          request.resource.data.updatedBy == request.auth.uid &&
+          request.resource.data.updatedAt == request.time;
+      }
+
+      // Teacher-only Student Secret Hashes & Assigned Passwords
+      match /student_secrets/{studentDocId} {
+        allow get, list, delete: if isAcademyTeacher(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(studentDocId) &&
+          request.resource.data.keys().hasOnly(['studentDocId', 'credentialHash', 'password', 'teacherUid', 'updatedAt']) &&
+          request.resource.data.studentDocId == studentDocId &&
+          isStr(request.resource.data.credentialHash, 32, 128) &&
+          (!('password' in request.resource.data) || isStr(request.resource.data.password, 4, 32)) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.updatedAt == request.time;
+      }
+
+      // Batches (Non-PII directory)
+      match /batches/{batchId} {
+        allow get, list: if isAcademyTeacher(academyId) || isLinkedAcademyMember(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(batchId) &&
+          isValidBatchPayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if isAcademyTeacher(academyId);
+      }
+
+      // Students (PII — Strictly Teacher or Verified Parent via parent_grants/{uid} or parentUids)
+      match /students/{studentDocId} {
+        allow get: if isAcademyTeacher(academyId) || isLinkedParentOfStudentDoc(academyId, studentDocId);
+        allow list: if isAcademyTeacher(academyId) ||
+          (isSignedIn() && request.auth.uid in resource.data.parentUids) ||
+          (
+            isSignedIn() &&
+            exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) &&
+            resource.data.id == get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.studentDocId
+          );
+
+        allow create: if isAcademyTeacher(academyId) &&
+          isValidId(studentDocId) &&
+          isValidStudentPayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.updatedAt == request.time;
+
+        allow update: if (
+          isAcademyTeacher(academyId) &&
+          isValidId(studentDocId) &&
+          isValidStudentPayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.updatedAt == request.time
+        ) || (
+          isSignedIn() &&
+          isValidId(studentDocId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['parentUids', 'claimHash', 'updatedAt']) &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.parentUids is list &&
+          request.resource.data.parentUids.size() <= 30 &&
+          request.resource.data.parentUids.size() <= resource.data.parentUids.size() + 1 &&
+          request.resource.data.parentUids.hasAll(resource.data.parentUids) &&
+          request.auth.uid in request.resource.data.parentUids &&
+          exists(/databases/$(database)/documents/academies/$(academyId)/student_secrets/$(studentDocId)) &&
+          request.resource.data.claimHash == get(/databases/$(database)/documents/academies/$(academyId)/student_secrets/$(studentDocId)).data.credentialHash
+        );
+
+        allow delete: if isAcademyTeacher(academyId);
+      }
+
+      // Weekly Test Scores (Scoped strictly to Teacher or Verified Parent of resource.data.studentDocId)
+      match /scores/{scoreId} {
+        allow get: if isAcademyTeacher(academyId) || isLinkedParentOfStudentDoc(academyId, resource.data.studentDocId);
+        allow list: if isAcademyTeacher(academyId) || isLinkedParentOfStudentDoc(academyId, resource.data.studentDocId);
+
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(scoreId) &&
+          isValidScorePayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+
+        allow delete: if isAcademyTeacher(academyId);
+      }
+
+      // Daily Student Attendance (Scoped strictly to Teacher or Verified Parent of resource.data.studentDocId)
+      match /student_attendance/{recordId} {
+        allow get: if isAcademyTeacher(academyId) || isLinkedParentOfStudentDoc(academyId, resource.data.studentDocId);
+        allow list: if isAcademyTeacher(academyId) || isLinkedParentOfStudentDoc(academyId, resource.data.studentDocId);
+
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(recordId) &&
+          isValidAttendancePayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+
+        allow delete: if isAcademyTeacher(academyId);
+      }
+
+      // Study Materials (Scoped to Teacher or Linked Member matching child's className)
+      match /materials/{materialId} {
+        allow get: if isAcademyTeacher(academyId) || (
+          isSignedIn() && (
+            (
+              exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.className == resource.data.className
+            ) || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedAcademyId == academyId &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedClassName == resource.data.className
+            )
+          )
+        );
+        allow list: if isAcademyTeacher(academyId) || (
+          isSignedIn() && (
+            (
+              exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.className == resource.data.className
+            ) || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedAcademyId == academyId &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedClassName == resource.data.className
+            )
+          )
+        );
+
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(materialId) &&
+          isValidMaterialPayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+
+        allow delete: if isAcademyTeacher(academyId);
+      }
+
+      // Staff Roster (Teacher-only)
+      match /staff/{staffId} {
+        allow read, delete: if isAcademyTeacher(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(staffId) &&
+          request.resource.data.keys().hasOnly(['id', 'name', 'roleTitle', 'department', 'teacherUid', 'syncedAt']) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+      }
+
+      // Staff Attendance (Teacher-only)
+      match /staff_attendance/{recordId} {
+        allow read, delete: if isAcademyTeacher(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(recordId) &&
+          request.resource.data.keys().hasOnly(['id', 'staffId', 'date', 'statusLabel', 'remarks', 'teacherUid', 'syncedAt']) &&
+          request.resource.data.statusLabel in ['Present', 'Absent', 'Half-Day / Leave'] &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+      }
+
+      // Registrations & Admissions (Admin-only)
+      match /registrations/{regId} {
+        allow read, delete: if isAcademyTeacher(academyId);
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(regId) &&
+          request.resource.data.keys().hasOnly([
+            'id', 'fullName', 'parentName', 'phone', 'currentGrade', 'targetBatchId',
+            'subjectsInterested', 'expectedJoiningDate', 'statusLabel', 'remarks',
+            'enrolledStudentId', 'createdAt', 'schoolName', 'fatherPhone', 'motherPhone',
+            'pendingInstallmentOption', 'installmentPaidType', 'paymentEntryState',
+            'amountPaid', 'amountToBePaid', 'remainingAmount', 'modeOfPayment',
+            'teacherUid', 'syncedAt'
+          ]) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+      }
+
+      // Notifications Feed (Scoped strictly to Admin or Linked Student/Class Parent)
+      match /notifications/{notifId} {
+        allow get, list: if isAcademyTeacher(academyId) || (
+          isSignedIn() && (
+            (
+              exists(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)) && (
+                resource.data.scopeKey == ('student:' + get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.studentDocId) ||
+                resource.data.scopeKey == ('class:' + get(/databases/$(database)/documents/academies/$(academyId)/parent_grants/$(request.auth.uid)).data.className)
+              )
+            ) || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedAcademyId == academyId && (
+                resource.data.scopeKey == ('student:' + get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedStudentDocId) ||
+                resource.data.scopeKey == ('class:' + get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedClassName)
+              )
+            )
+          )
+        );
+
+        allow create, update: if isAcademyTeacher(academyId) &&
+          isValidId(notifId) &&
+          isValidNotificationPayload(request.resource.data) &&
+          request.resource.data.teacherUid == request.auth.uid &&
+          request.resource.data.syncedAt == request.time;
+
+        allow delete: if isAcademyTeacher(academyId);
+      }
+    }
+  }
+}
