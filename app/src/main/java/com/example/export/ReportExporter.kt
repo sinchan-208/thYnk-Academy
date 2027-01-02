@@ -117,17 +117,19 @@ object ReportExporter {
         displayName: String,
         mimeType: String
     ): String {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            var insertedUri: android.net.Uri? = null
+            try {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, displayName)
                     put(MediaStore.Downloads.MIME_TYPE, mimeType)
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
-                val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Could not create download entry.")
+                insertedUri = uri
                 resolver.openOutputStream(uri)?.use { out ->
                     sourceFile.inputStream().use { input ->
                         input.copyTo(out)
@@ -136,14 +138,58 @@ object ReportExporter {
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "Downloaded to Downloads/$displayName"
-            } else {
-                shareFile(context, sourceFile, mimeType, "Save $displayName")
-                "Saved $displayName"
+
+                val actualName = runCatching {
+                    resolver.query(
+                        uri,
+                        arrayOf(MediaStore.Downloads.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: displayName
+
+                return "Downloaded to Downloads/$actualName"
+            } catch (e: Exception) {
+                insertedUri?.let { uri ->
+                    runCatching { resolver.delete(uri, null, null) }
+                }
+                return saveToAppDownloadsDir(context, sourceFile, displayName, e)
             }
-        } catch (_: Exception) {
-            shareFile(context, sourceFile, mimeType, "Save $displayName")
-            "Ready to save $displayName"
+        }
+        return saveToAppDownloadsDir(context, sourceFile, displayName, null)
+    }
+
+    private fun saveToAppDownloadsDir(
+        context: Context,
+        sourceFile: File,
+        displayName: String,
+        previousError: Exception?
+    ): String {
+        return try {
+            val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: File(context.filesDir, "Downloads")
+            if (!targetDir.exists()) targetDir.mkdirs()
+            val dotIdx = displayName.lastIndexOf('.')
+            val baseName = if (dotIdx > 0) displayName.substring(0, dotIdx) else displayName
+            val ext = if (dotIdx > 0) displayName.substring(dotIdx) else ""
+            var targetFile = File(targetDir, displayName)
+            var counter = 1
+            while (targetFile.exists()) {
+                targetFile = File(targetDir, "$baseName ($counter)$ext")
+                counter++
+            }
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(targetFile).use { out ->
+                    input.copyTo(out)
+                }
+            }
+            "Saved to Downloads/${targetFile.name}"
+        } catch (e: Exception) {
+            val reason = e.localizedMessage ?: previousError?.localizedMessage ?: "Storage unavailable"
+            "Could not save $displayName: $reason"
         }
     }
 
@@ -1270,8 +1316,12 @@ object ReportExporter {
             footerNotes = listOf(scoreLine, attendanceLine),
             useRoyalNavy = true
         )
-        shareFile(context, file, "application/pdf", "Download Student Report Card PDF")
-        return filename
+        return downloadExportToDevice(
+            context = context,
+            sourceFile = file,
+            displayName = filename,
+            mimeType = "application/pdf"
+        )
     }
 
     fun exportStudentAttendancePDF(

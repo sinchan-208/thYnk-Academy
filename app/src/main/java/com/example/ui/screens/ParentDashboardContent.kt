@@ -268,7 +268,7 @@ internal fun ParentDashboardContent(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    val file = withContext(Dispatchers.IO) {
+                                    val savedMsg = withContext(Dispatchers.IO) {
                                         ReportExporter.exportStudentReportCardPDF(
                                             context = context,
                                             student = loggedInStudent,
@@ -278,7 +278,7 @@ internal fun ParentDashboardContent(
                                             attendance = studentPersonalAttendance
                                         )
                                     }
-                                    onExportFeedback("Exported $file")
+                                    onExportFeedback(savedMsg)
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -489,7 +489,7 @@ internal fun ParentDashboardContent(
             onDownloadPdf = {
                 reportCardDialogOpen = false
                 scope.launch {
-                    val file = withContext(Dispatchers.IO) {
+                    val savedMsg = withContext(Dispatchers.IO) {
                         ReportExporter.exportStudentReportCardPDF(
                             context = context,
                             student = loggedInStudent,
@@ -499,7 +499,7 @@ internal fun ParentDashboardContent(
                             attendance = studentPersonalAttendance
                         )
                     }
-                    onExportFeedback("Exported $file")
+                    onExportFeedback(savedMsg)
                 }
             }
         )
